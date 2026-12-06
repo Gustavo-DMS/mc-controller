@@ -25,17 +25,20 @@ type TypeInfo struct {
 	Type    Type
 	Label   string
 	Modpack bool
+	// Mods: the server loads mods or plugins, so MODRINTH_PROJECTS applies.
+	// Vanilla has no loader; CurseForge packs use their own mod list.
+	Mods bool
 }
 
 // Types in the order the form shows them.
 var Types = []TypeInfo{
-	{Vanilla, "Vanilla", false},
-	{Paper, "Paper (plugins)", false},
-	{Fabric, "Fabric (mods)", false},
-	{Forge, "Forge (mods)", false},
-	{NeoForge, "NeoForge (mods)", false},
-	{Modrinth, "Modrinth modpack", true},
-	{CurseForge, "CurseForge modpack", true},
+	{Vanilla, "Vanilla", false, false},
+	{Paper, "Paper (plugins)", false, true},
+	{Fabric, "Fabric (mods)", false, true},
+	{Forge, "Forge (mods)", false, true},
+	{NeoForge, "NeoForge (mods)", false, true},
+	{Modrinth, "Modrinth modpack", true, true},
+	{CurseForge, "CurseForge modpack", true, false},
 }
 
 func typeInfo(t Type) (TypeInfo, bool) {
@@ -50,7 +53,11 @@ func typeInfo(t Type) (TypeInfo, bool) {
 // JavaVersions offered, newest first. Each maps to itzg/minecraft-server:stable-java<N>.
 var JavaVersions = []string{"25", "21", "17", "11", "8"}
 
-const DefaultJava = "21"
+// DefaultJava runs the latest Minecraft, which needs Java 25.
+const DefaultJava = "25"
+
+// MaxMods caps the Modrinth project list.
+const MaxMods = 100
 
 // Request is what a user asks for in the "new server" form.
 type Request struct {
@@ -62,6 +69,8 @@ type Request struct {
 	MemoryGiB int
 	Java      string
 	OpName    string // Minecraft username made operator, optional
+	ModsText  string // as typed: Modrinth projects, comma/space/newline separated
+	Mods      []string
 }
 
 var (
@@ -69,6 +78,8 @@ var (
 	versionRe = regexp.MustCompile(`^(LATEST|SNAPSHOT|[0-9][0-9A-Za-z.\-]{0,30})$`)
 	mcUserRe  = regexp.MustCompile(`^[A-Za-z0-9_]{3,16}$`)
 	slugRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	// A Modrinth project, optionally pinned: "lithium" or "lithium:mc1.21.4-0.14.3".
+	projectRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}(:[A-Za-z0-9._+-]{1,64})?$`)
 )
 
 // Reserved names: Services that already exist in the namespace, or hostnames
@@ -130,7 +141,47 @@ func (r *Request) Normalize(maxMemoryGiB int) error {
 	if r.OpName != "" && !mcUserRe.MatchString(r.OpName) {
 		return invalid("Minecraft username: 3-16 letters, digits or underscores.")
 	}
+	r.Mods = nil
+	if ti.Mods {
+		mods, err := ParseMods(r.ModsText)
+		if err != nil {
+			return err
+		}
+		r.Mods = mods
+	}
 	return nil
+}
+
+// SupportsMods reports whether servers of type t take a mod/plugin list.
+func SupportsMods(t Type) bool { ti, _ := typeInfo(t); return ti.Mods }
+
+// ParseMods splits a list of Modrinth projects typed by a user. Full
+// modrinth.com links are reduced to their slug; duplicates are dropped.
+func ParseMods(s string) ([]string, error) {
+	fields := strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\n' || r == '\r' || r == '\t'
+	})
+	seen := map[string]bool{}
+	var out []string
+	for _, f := range fields {
+		if u, err := url.Parse(f); err == nil && u.Host == "modrinth.com" {
+			parts := strings.Split(strings.Trim(u.Path, "/"), "/")
+			if len(parts) >= 2 {
+				f = parts[1]
+			}
+		}
+		if !projectRe.MatchString(f) {
+			return nil, invalid("Mods: %q isn't a Modrinth project name. Use the name from its link, like lithium for modrinth.com/mod/lithium.", f)
+		}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	if len(out) > MaxMods {
+		return nil, invalid("Mods: at most %d.", MaxMods)
+	}
+	return out, nil
 }
 
 func (r *Request) validateModpack() error {

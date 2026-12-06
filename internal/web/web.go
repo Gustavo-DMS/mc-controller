@@ -82,6 +82,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("DELETE /s/{name}", a.delete)
 	mux.HandleFunc("GET /s/{name}/logs", a.logs)
 	mux.HandleFunc("POST /s/{name}/console", a.console)
+	mux.HandleFunc("POST /s/{name}/mods", a.mods)
 	return securityHeaders(a.authenticate(mux))
 }
 
@@ -229,6 +230,7 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) {
 		MemoryGiB: mem,
 		Java:      r.PostForm.Get("java"),
 		OpName:    r.PostForm.Get("opname"),
+		ModsText:  r.PostForm.Get("mods"),
 	}
 	if !u.Admin {
 		n, err := a.mgr.CountOwned(r.Context(), u.Name)
@@ -249,7 +251,7 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) {
 		a.flashErr(w, r, err)
 		return
 	}
-	a.log.Info("server created", "user", u.Name, "server", req.Name, "type", req.Type, "version", req.Version, "modpack", req.Modpack, "memory_gib", req.MemoryGiB)
+	a.log.Info("server created", "user", u.Name, "server", req.Name, "type", req.Type, "version", req.Version, "modpack", req.Modpack, "memory_gib", req.MemoryGiB, "mods", req.Mods)
 	// Boot it now: the first start downloads the server or modpack and generates the world.
 	if err := a.mgr.Scale(r.Context(), req.Name, 1); err != nil {
 		a.log.Warn("first start", "server", req.Name, "err", err)
@@ -340,6 +342,41 @@ func (a *App) logs(w http.ResponseWriter, r *http.Request) {
 	for sc.Scan() {
 		fmt.Fprintf(w, "data: %s\n\n", strings.ReplaceAll(sc.Text(), "\r", ""))
 		flusher.Flush()
+	}
+}
+
+// mods saves the server's Modrinth mod/plugin list and answers with a short
+// message for the form.
+func (a *App) mods(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.server(w, r)
+	if !ok {
+		return
+	}
+	msg := func(text string) { a.render(w, "detail", "mods-msg", text) }
+	if !s.SupportsMods() {
+		msg("This server type doesn't take mods or plugins.")
+		return
+	}
+	mods, err := servers.ParseMods(r.FormValue("mods"))
+	if err != nil {
+		var ve *servers.ValidationError
+		if errors.As(err, &ve) {
+			msg(ve.Msg)
+			return
+		}
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.mgr.SetMods(r.Context(), s.Name, mods); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.log.Info("mods set", "user", userFrom(r).Name, "server", s.Name, "mods", mods)
+	switch {
+	case s.Status == servers.Sleeping:
+		msg("Saved. They're installed the next time the server starts.")
+	default:
+		msg("Saved. The server is restarting to install them.")
 	}
 }
 

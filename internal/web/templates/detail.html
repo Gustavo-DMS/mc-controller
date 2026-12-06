@@ -32,6 +32,18 @@
   </form>
 </section>
 
+{{if .SupportsMods}}
+<section class="card">
+  <h2>{{if eq .ModsNoun "plugins"}}Plugins{{else}}Mods{{end}}</h2>
+  <form hx-post="/s/{{.Name}}/mods" hx-target="#mods-msg" hx-disabled-elt="find button" class="mods"
+        hx-confirm="{{if ne (print .Status) "sleeping"}}Saving restarts the server. Continue?{{end}}">
+    <textarea name="mods" rows="5" spellcheck="false" placeholder="{{if eq .ModsNoun "plugins"}}luckperms&#10;chunky{{else}}fabric-api&#10;lithium{{end}}">{{.ModsText}}</textarea>
+    <small class="muted">Modrinth project names, one per line: the name in the link, like <code>lithium</code> for <code>modrinth.com/mod/lithium</code>. Pin a version with <code>name:version</code>.{{if .Modded}} These come on top of the modpack's own {{.ModsNoun}}.{{end}}</small>
+    <div class="mods-row"><button type="submit">Save {{.ModsNoun}}</button><span id="mods-msg" class="muted"></span></div>
+  </form>
+</section>
+{{end}}
+
 <section class="card danger">
   <h2>Delete</h2>
   <p class="muted">Deletes the server and its world. Backups are kept by the admin for a while, but don't count on them.</p>

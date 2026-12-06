@@ -17,7 +17,7 @@
 
     <label>Type
       <select name="type" id="type">
-        {{range .Types}}<option value="{{.Type}}" data-modpack="{{.Modpack}}"{{if eq (print .Type) $.Form.Type}} selected{{end}}>{{.Label}}</option>{{end}}
+        {{range .Types}}<option value="{{.Type}}" data-modpack="{{.Modpack}}" data-mods="{{.Mods}}"{{if eq (print .Type) $.Form.Type}} selected{{end}}>{{.Label}}</option>{{end}}
       </select>
     </label>
 
@@ -28,6 +28,11 @@
     <label data-show="modpack" hidden>Modpack
       <input name="modpack" placeholder="Modrinth slug, or the modpack's page link">
       <small>Modrinth: e.g. <code>fabulously-optimized</code>. CurseForge: the page link, like <code>https://www.curseforge.com/minecraft/modpacks/…</code></small>
+    </label>
+
+    <label data-show="mods" hidden>Mods or plugins <span class="muted">(optional)</span>
+      <textarea name="mods" rows="3" placeholder="fabric-api&#10;lithium" spellcheck="false"></textarea>
+      <small>Modrinth project names, one per line: the name in the link, like <code>lithium</code> for <code>modrinth.com/mod/lithium</code>. Versions that fit the server are picked automatically. You can change this later.</small>
     </label>
 
     <div class="two">
@@ -41,7 +46,7 @@
         <select name="java">
           {{range .Java}}<option value="{{.}}"{{if eq . $.Form.Java}} selected{{end}}>Java {{.}}</option>{{end}}
         </select>
-        <small>1.21.x: 21. 1.17-1.20.4: 17. 1.16 and older: 8.</small>
+        <small>Latest Minecraft: 25. 1.20.5-1.21.x (most modpacks): 21. 1.17-1.20.4: 17. 1.16 and older: 8.</small>
       </label>
     </div>
 

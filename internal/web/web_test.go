@@ -226,3 +226,66 @@ func TestLogsWhenAsleep(t *testing.T) {
 		t.Errorf("logs: %q", w.Body.String())
 	}
 }
+
+func TestMods(t *testing.T) {
+	h, kc := newTestApp(t)
+	ctx := context.Background()
+	modsEnv := func(name string) (string, bool) {
+		sts, err := kc.AppsV1().StatefulSets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range sts.Spec.Template.Spec.Containers[0].Env {
+			if e.Name == "MODRINTH_PROJECTS" {
+				return e.Value, true
+			}
+		}
+		return "", false
+	}
+
+	form := url.Values{"name": {"modded"}, "type": {"FABRIC"}, "version": {"LATEST"}, "memory": {"3"}, "java": {"25"}, "mods": {"fabric-api\nlithium"}}
+	if w := do(t, h, req{method: "POST", path: "/servers", user: "alice", form: form, htmx: true}); w.Header().Get("HX-Redirect") == "" {
+		t.Fatalf("create: %s", w.Body.String())
+	}
+	if v, _ := modsEnv("modded"); v != "fabric-api,lithium" {
+		t.Errorf("after create: %q", v)
+	}
+	if w := do(t, h, req{method: "GET", path: "/s/modded", user: "alice"}); !strings.Contains(w.Body.String(), "fabric-api\nlithium") {
+		t.Errorf("detail page doesn't show the list")
+	}
+
+	w := do(t, h, req{method: "POST", path: "/s/modded/mods", user: "alice", htmx: true, form: url.Values{"mods": {"sodium, lithium"}}})
+	if !strings.Contains(w.Body.String(), "Saved") {
+		t.Errorf("set mods: %s", w.Body.String())
+	}
+	env := func() []corev1.EnvVar {
+		sts, _ := kc.AppsV1().StatefulSets(ns).Get(ctx, "modded", metav1.GetOptions{})
+		return sts.Spec.Template.Spec.Containers[0].Env
+	}
+	if v, _ := modsEnv("modded"); v != "sodium,lithium" {
+		t.Errorf("after edit: %q", v)
+	}
+	if len(env()) < 6 {
+		t.Errorf("patch dropped other env vars: %v", env())
+	}
+
+	w = do(t, h, req{method: "POST", path: "/s/modded/mods", user: "alice", htmx: true, form: url.Values{"mods": {"bad;name"}}})
+	if !strings.Contains(w.Body.String(), "isn&#39;t a Modrinth project") {
+		t.Errorf("invalid mods: %s", w.Body.String())
+	}
+
+	do(t, h, req{method: "POST", path: "/s/modded/mods", user: "alice", htmx: true, form: url.Values{"mods": {""}}})
+	if _, has := modsEnv("modded"); has {
+		t.Errorf("empty list should remove MODRINTH_PROJECTS")
+	}
+
+	if w := do(t, h, req{method: "POST", path: "/s/modded/mods", user: "bob", htmx: true, form: url.Values{"mods": {"x"}}}); w.Code != http.StatusNotFound {
+		t.Errorf("bob edits alice's mods: %d", w.Code)
+	}
+
+	do(t, h, req{method: "POST", path: "/servers", user: "alice", form: vanilla("plain"), htmx: true})
+	w = do(t, h, req{method: "POST", path: "/s/plain/mods", user: "alice", htmx: true, form: url.Values{"mods": {"lithium"}}})
+	if !strings.Contains(w.Body.String(), "doesn&#39;t take mods") {
+		t.Errorf("vanilla accepted mods: %s", w.Body.String())
+	}
+}

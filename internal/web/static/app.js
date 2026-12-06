@@ -10,9 +10,11 @@
     memory?.addEventListener("change", () => { memoryTouched = true; });
 
     const sync = () => {
-      const modpack = type.selectedOptions[0]?.dataset.modpack === "true";
+      const opt = type.selectedOptions[0]?.dataset ?? {};
+      const modpack = opt.modpack === "true";
+      const show = { server: !modpack, modpack, mods: opt.mods === "true" };
       document.querySelectorAll("[data-show]").forEach((el) => {
-        el.hidden = (el.dataset.show === "modpack") !== modpack;
+        el.hidden = !show[el.dataset.show];
         el.querySelectorAll("input").forEach((i) => { i.required = !el.hidden && el.dataset.show === "modpack"; });
       });
       if (memory && !memoryTouched) {

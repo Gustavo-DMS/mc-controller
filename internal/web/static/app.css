@@ -71,11 +71,12 @@ form.new { display: grid; gap: .9rem; }
 label { display: grid; gap: .3rem; font-weight: 500; }
 label small { font-weight: 400; color: var(--muted); font-size: .8rem; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
-input, select {
+input, select, textarea {
   font: inherit; color: var(--text); background: var(--bg);
   border: 1px solid var(--line); border-radius: 6px; padding: .5rem .6rem; width: 100%;
 }
-input:focus, select:focus { outline: 2px solid var(--green-d); outline-offset: -1px; }
+textarea { font-family: var(--mono); font-size: .85rem; resize: vertical; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--green-d); outline-offset: -1px; }
 [hidden] { display: none !important; }
 
 button {
@@ -96,6 +97,8 @@ button.danger:hover { background: var(--red); color: #fff; }
 .facts dd { margin: 0; }
 .wrap { overflow-wrap: anywhere; }
 
+form.mods { display: grid; gap: .5rem; }
+.mods-row { display: flex; align-items: center; gap: .75rem; }
 .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .status-row button { margin-left: auto; }
 

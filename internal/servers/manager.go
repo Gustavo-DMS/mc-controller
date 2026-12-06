@@ -4,11 +4,13 @@ package servers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -18,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 )
 
@@ -51,9 +54,24 @@ type Server struct {
 	Status    Status
 	Message   string // why it's blocked, if it is
 	Players   string // filled in by the caller when the server is running
+	Mods      []string
 }
 
 func (s Server) Modded() bool { ti, _ := typeInfo(s.Type); return ti.Modpack }
+
+// SupportsMods: the server takes a Modrinth mod/plugin list.
+func (s Server) SupportsMods() bool { return SupportsMods(s.Type) }
+
+// ModsNoun is what the list holds for this server type.
+func (s Server) ModsNoun() string {
+	if s.Type == Paper {
+		return "plugins"
+	}
+	return "mods"
+}
+
+// ModsText is the list one per line, for the edit box.
+func (s Server) ModsText() string { return strings.Join(s.Mods, "\n") }
 
 type Manager struct {
 	kc   kubernetes.Interface
@@ -137,6 +155,13 @@ func (m *Manager) toServer(sts *appsv1.StatefulSet, pod *corev1.Pod) Server {
 		Java:      a[annJava],
 		CreatedAt: created,
 		Address:   sts.Name + "." + m.opts.Domain,
+	}
+	for _, c := range sts.Spec.Template.Spec.Containers {
+		for _, e := range c.Env {
+			if e.Name == envMods && e.Value != "" {
+				s.Mods = strings.Split(e.Value, ",")
+			}
+		}
 	}
 	want := sts.Spec.Replicas != nil && *sts.Spec.Replicas > 0
 	switch {
@@ -238,6 +263,29 @@ func (m *Manager) Scale(ctx context.Context, name string, replicas int32) error 
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: m.ns},
 		Spec:       autoscalingv1.ScaleSpec{Replicas: replicas},
 	}, metav1.UpdateOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// SetMods replaces the server's Modrinth mod/plugin list. The pod template
+// changes, so a running server restarts to install them; a sleeping one gets
+// them when it wakes.
+func (m *Manager) SetMods(ctx context.Context, name string, mods []string) error {
+	entry := map[string]any{"name": envMods, "value": strings.Join(mods, ",")}
+	if len(mods) == 0 {
+		entry = map[string]any{"name": envMods, "$patch": "delete"}
+	}
+	patch, err := json.Marshal(map[string]any{
+		"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": containerName, "env": []any{entry}}},
+		}}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = m.kc.AppsV1().StatefulSets(m.ns).Patch(ctx, name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	if apierrors.IsNotFound(err) {
 		return ErrNotFound
 	}

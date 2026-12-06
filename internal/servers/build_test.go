@@ -80,9 +80,9 @@ func TestBuildModpacks(t *testing.T) {
 		t.Errorf("CurseForge needs the CF_API_KEY secret")
 	}
 
-	mr := &Request{Name: "pack", Type: Modrinth, Modpack: "cobblemon-fabric", MemoryGiB: 6, Java: "21", OpName: "Steve"}
+	mr := &Request{Name: "pack", Type: Modrinth, Modpack: "cobblemon-fabric", MemoryGiB: 6, Java: "21", OpName: "Steve", Mods: []string{"chunky", "lithium"}}
 	env = envMap(BuildStatefulSet(mr, testOpts).Spec.Template.Spec.Containers[0])
-	if env["MODRINTH_MODPACK"] != "cobblemon-fabric" || env["OPS"] != "Steve" {
+	if env["MODRINTH_MODPACK"] != "cobblemon-fabric" || env["OPS"] != "Steve" || env["MODRINTH_PROJECTS"] != "chunky,lithium" {
 		t.Errorf("env = %v", env)
 	}
 }

@@ -3,6 +3,7 @@ package servers
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -34,6 +35,7 @@ const (
 	gamePort      = 25565
 	rconPort      = 25575
 	envRCONPass   = "RCON_PASSWORD"
+	envMods       = "MODRINTH_PROJECTS"
 )
 
 // Options are the cluster-side settings for new servers.
@@ -111,6 +113,9 @@ func BuildStatefulSet(r *Request, o Options) *appsv1.StatefulSet {
 	}
 	if r.OpName != "" {
 		env = append(env, corev1.EnvVar{Name: "OPS", Value: r.OpName})
+	}
+	if len(r.Mods) > 0 {
+		env = append(env, corev1.EnvVar{Name: envMods, Value: strings.Join(r.Mods, ",")})
 	}
 
 	var envFrom []corev1.EnvFromSource

@@ -2,6 +2,7 @@ package servers
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -58,5 +59,38 @@ func TestNormalizeDefaults(t *testing.T) {
 	}
 	if m.Version != "" {
 		t.Errorf("modpack kept a version: %+v", m)
+	}
+}
+
+func TestParseMods(t *testing.T) {
+	got, err := ParseMods("fabric-api, lithium\n\nhttps://modrinth.com/mod/sodium\r\nlithium ferrite-core:mc1.21.4-7.0.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"fabric-api", "lithium", "sodium", "ferrite-core:mc1.21.4-7.0.2"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if got, _ := ParseMods("  \n "); len(got) != 0 {
+		t.Errorf("blank: got %v", got)
+	}
+	for _, bad := range []string{"lith;ium", "a,$(reboot)", "x:", "https://evil.example/mod/x/../.."} {
+		if _, err := ParseMods(bad); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+}
+
+func TestModsOnlyForLoaders(t *testing.T) {
+	v := Request{Name: "abc", Type: Vanilla, MemoryGiB: 2, ModsText: "lithium"}
+	if err := v.Normalize(8); err != nil || v.Mods != nil {
+		t.Errorf("vanilla keeps no mods: %v %v", v.Mods, err)
+	}
+	f := Request{Name: "abc", Type: Fabric, MemoryGiB: 2, ModsText: "fabric-api"}
+	if err := f.Normalize(8); err != nil || len(f.Mods) != 1 {
+		t.Errorf("fabric mods: %v %v", f.Mods, err)
+	}
+	if f.Java != "25" {
+		t.Errorf("default Java = %s, want 25 for the latest Minecraft", f.Java)
 	}
 }
