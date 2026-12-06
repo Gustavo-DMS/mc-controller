@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
@@ -46,6 +47,7 @@ func newTestApp(t *testing.T) (http.Handler, *fake.Clientset) {
 		Namespace: ns, Domain: "mc.example.com", AdminGroup: "admins",
 		MaxServersPerUser: 2, MaxMemoryGiB: 8, StorageClass: "local-path",
 		StorageSize: resource.MustParse("10Gi"), QuotaName: "minecraft", CFSecret: "minecraft",
+		SleepAfter: 12 * time.Hour,
 	}
 	mgr := servers.NewManager(kc, ns, servers.Options{Domain: cfg.Domain, StorageClass: cfg.StorageClass, StorageSize: cfg.StorageSize, CFSecret: cfg.CFSecret})
 	app, err := New(cfg, mgr, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -104,6 +106,9 @@ func TestAuthAndCSRF(t *testing.T) {
 	w := do(t, h, req{method: "GET", path: "/", user: "alice"})
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "New server") {
 		t.Errorf("index: %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "nobody online for 12 hours") {
+		t.Errorf("sleep period not shown")
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") {
 		t.Errorf("CSP missing: %q", csp)

@@ -50,7 +50,7 @@
     </label>
 
     <button type="submit">Create server</button>
-    <p class="muted small">It starts right away. With nobody online for 15 minutes it goes to sleep, and the first player who joins wakes it up.</p>
+    <p class="muted small">It starts right away. With nobody online for {{.SleepAfter}} it goes to sleep, and the first player who joins wakes it up.</p>
   </form>
   {{else}}
   <p class="muted">You have {{.Owned}} of {{.MaxOwned}} servers. Delete one to create another.</p>

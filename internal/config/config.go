@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -20,6 +21,10 @@ type Config struct {
 
 	MaxServersPerUser int // servers a non-admin may own (sleeping ones count)
 	MaxMemoryGiB      int // heap a single server may ask for
+
+	// SleepAfter is only shown to users: mc-router's AUTO_SCALE_DOWN_AFTER
+	// does the actual scaling, so keep the two equal.
+	SleepAfter time.Duration
 
 	StorageClass string
 	StorageSize  resource.Quantity
@@ -44,6 +49,9 @@ func Load() (Config, error) {
 	}
 	if c.MaxMemoryGiB, err = envInt("MAX_MEMORY_GIB", 8); err != nil {
 		return c, err
+	}
+	if c.SleepAfter, err = time.ParseDuration(env("SLEEP_AFTER", "15m")); err != nil || c.SleepAfter <= 0 {
+		return c, fmt.Errorf("SLEEP_AFTER: want a duration like 15m or 12h, got %q", env("SLEEP_AFTER", ""))
 	}
 	if c.StorageSize, err = resource.ParseQuantity(env("STORAGE_SIZE", "10Gi")); err != nil {
 		return c, fmt.Errorf("STORAGE_SIZE: %w", err)

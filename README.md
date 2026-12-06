@@ -42,6 +42,7 @@ internal/web                handlers, auth, templates, static files (embedded)
 | `SERVER_DOMAIN` | `mc.gustavodms.com.br` | servers are `<name>.<SERVER_DOMAIN>` |
 | `ADMIN_GROUP` | `admins` | Authelia group with access to every server |
 | `MAX_SERVERS_PER_USER` | `3` | for non-admins; sleeping servers count |
+| `SLEEP_AFTER` | `15m` | shown to users only; set it to mc-router's `AUTO_SCALE_DOWN_AFTER` |
 | `MAX_MEMORY_GIB` | `8` | heap per server; the pod gets +1.5 GiB |
 | `STORAGE_CLASS` / `STORAGE_SIZE` | `local-path` / `10Gi` | world volume |
 | `QUOTA_NAME` | `minecraft` | ResourceQuota shown as the memory bar |

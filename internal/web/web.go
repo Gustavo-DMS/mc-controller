@@ -166,10 +166,12 @@ type pageData struct {
 	MaxOwned  int
 	CanCreate bool
 	Error     string
+	// SleepAfter is how long a server stays up with nobody online, e.g. "12 hours".
+	SleepAfter string
 }
 
 func (a *App) listData(ctx context.Context, u User) (pageData, error) {
-	d := pageData{User: u, Domain: a.cfg.Domain, MaxOwned: a.cfg.MaxServersPerUser}
+	d := pageData{User: u, Domain: a.cfg.Domain, MaxOwned: a.cfg.MaxServersPerUser, SleepAfter: humanDuration(a.cfg.SleepAfter)}
 	all, err := a.mgr.List(ctx)
 	if err != nil {
 		return d, err
@@ -261,7 +263,7 @@ func (a *App) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.withPlayers(&s)
-	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s})
+	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, SleepAfter: humanDuration(a.cfg.SleepAfter)})
 }
 
 func (a *App) status(w http.ResponseWriter, r *http.Request) {
@@ -270,7 +272,7 @@ func (a *App) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.withPlayers(&s)
-	a.render(w, "detail", "status", pageData{User: userFrom(r), Server: s})
+	a.render(w, "detail", "status", pageData{User: userFrom(r), Server: s, SleepAfter: humanDuration(a.cfg.SleepAfter)})
 }
 
 func (a *App) scale(replicas int32) http.HandlerFunc {
@@ -385,6 +387,24 @@ func (a *App) withPlayers(s *servers.Server) {
 }
 
 // ---------------------------------------------------------------- helpers
+
+// humanDuration writes 12h as "12 hours", 90m as "1 h 30 min", 15m as "15 minutes".
+func humanDuration(d time.Duration) string {
+	h, m := int(d.Hours()), int(d.Minutes())%60
+	plural := func(n int, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	switch {
+	case h == 0:
+		return plural(m, "minute")
+	case m == 0:
+		return plural(h, "hour")
+	}
+	return fmt.Sprintf("%d h %d min", h, m)
+}
 
 func (a *App) render(w http.ResponseWriter, page, tmpl string, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
