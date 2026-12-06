@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/Gustavo-DMS/mc-controller/internal/config"
+	"github.com/Gustavo-DMS/mc-controller/internal/mcping"
 	"github.com/Gustavo-DMS/mc-controller/internal/rcon"
 	"github.com/Gustavo-DMS/mc-controller/internal/servers"
 )
@@ -411,15 +412,25 @@ func (a *App) runRCON(ctx context.Context, s servers.Server, cmd string) (string
 	return colorCodes.ReplaceAllString(out, ""), err
 }
 
-// withPlayers fills in "There are 1 of a max of 20 players online: ..." for running servers.
+// withPlayers fills in who's online for running servers. It uses the server
+// list ping rather than RCON "list": the server logs every RCON connection,
+// and the status box refreshes every few seconds. The ping goes straight to
+// the server, not through mc-router, so it doesn't keep an idle server awake.
 func (a *App) withPlayers(s *servers.Server) {
 	if s.Status != servers.Running {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if out, err := a.runRCON(ctx, *s, "list"); err == nil {
-		s.Players = out
+	st, err := mcping.Ping(a.mgr.GameAddr(s.Name), 2*time.Second)
+	if err != nil {
+		return
+	}
+	switch {
+	case st.Online == 0:
+		s.Players = "Nobody online."
+	case len(st.Names) > 0:
+		s.Players = fmt.Sprintf("%d of %d online: %s.", st.Online, st.Max, strings.Join(st.Names, ", "))
+	default:
+		s.Players = fmt.Sprintf("%d of %d online.", st.Online, st.Max)
 	}
 }
 

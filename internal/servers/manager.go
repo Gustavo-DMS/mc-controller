@@ -328,6 +328,11 @@ func (m *Manager) Logs(ctx context.Context, name string, tail int64) (io.ReadClo
 	}).Stream(ctx)
 }
 
+// GameAddr is the server's in-cluster game address, for status pings.
+func (m *Manager) GameAddr(name string) string {
+	return fmt.Sprintf("%s.%s.svc:%d", name, m.ns, gamePort)
+}
+
 // RCON returns the address and password of the server's console.
 func (m *Manager) RCON(ctx context.Context, name string) (addr, password string, err error) {
 	sts, err := m.kc.AppsV1().StatefulSets(m.ns).Get(ctx, name, metav1.GetOptions{})
