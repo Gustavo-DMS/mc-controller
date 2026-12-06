@@ -53,7 +53,7 @@ internal/web                handlers, auth, templates, static files (embedded)
 | `ADMIN_GROUP` | `admins` | Authelia group with access to every server |
 | `MAX_SERVERS_PER_USER` | `3` | for non-admins; sleeping servers count |
 | `SLEEP_AFTER` | `15m` | shown to users only; set it to mc-router's `AUTO_SCALE_DOWN_AFTER` |
-| `MAX_MEMORY_GIB` | `8` | heap per server; the pod gets +1.5 GiB |
+| `MAX_MEMORY_GIB` | `8` | heap per server; the pod gets 30% more (at least +1.5 GiB) for the JVM itself |
 | `STORAGE_CLASS` / `STORAGE_SIZE` | `local-path` / `10Gi` | world volume |
 | `QUOTA_NAME` | `minecraft` | ResourceQuota shown as the memory bar |
 | `CF_SECRET` | `minecraft` | Secret with `CF_API_KEY`, for CurseForge modpacks |

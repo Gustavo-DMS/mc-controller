@@ -107,3 +107,11 @@ func TestBuildProperties(t *testing.T) {
 		t.Errorf("no properties, no env var")
 	}
 }
+
+func TestPodMemory(t *testing.T) {
+	for heap, want := range map[int]int{1: 2560, 2: 3584, 3: 4608, 5: 6656, 6: 7987, 8: 10649} {
+		if got := PodMemoryMi(heap); got != want {
+			t.Errorf("heap %d GiB: %d Mi, want %d", heap, got, want)
+		}
+	}
+}

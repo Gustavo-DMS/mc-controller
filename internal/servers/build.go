@@ -93,8 +93,7 @@ func BuildStatefulSet(r *Request, o Options) *appsv1.StatefulSet {
 	grace := int64(120) // the image saves the world on SIGTERM
 	fsGroup := int64(1000)
 
-	// Heap = MemoryGiB; the JVM itself needs ~1.5 GiB more.
-	mem := resource.MustParse(itoa(r.MemoryGiB*1024+1536) + "Mi")
+	mem := resource.MustParse(itoa(PodMemoryMi(r.MemoryGiB)) + "Mi")
 
 	env := []corev1.EnvVar{
 		{Name: "EULA", Value: "TRUE"},
@@ -180,6 +179,15 @@ func BuildStatefulSet(r *Request, o Options) *appsv1.StatefulSet {
 			}},
 		},
 	}
+}
+
+// PodMemoryMi is the container memory for a heap of heapGiB: the JVM needs
+// room beyond the heap (metaspace, code cache, threads, native buffers), and
+// that grows with big modpacks: ATM10 on an 8 GiB heap was OOM-killed with
+// 1.5 GiB extra. So: 30% of the heap, at least 1.5 GiB.
+func PodMemoryMi(heapGiB int) int {
+	heap := heapGiB * 1024
+	return heap + max(1536, heap*3/10)
 }
 
 // PVCName is the world volume the StatefulSet's claim template creates.
