@@ -52,6 +52,7 @@ type Server struct {
 	CreatedAt time.Time
 	Address   string
 	Status    Status
+	UpSince   time.Time // when the server came online; zero unless Running
 	Message   string // why it's blocked, if it is
 	Players   string // filled in by the caller when the server is running
 	Mods      []string
@@ -182,6 +183,7 @@ func (m *Manager) toServer(sts *appsv1.StatefulSet, pod *corev1.Pod) Server {
 		s.Status = Stopping
 	case podReady(pod):
 		s.Status = Running
+		s.UpSince = readySince(pod)
 	default:
 		s.Status = Starting
 	}
@@ -212,6 +214,16 @@ func (m *Manager) explainMissingPod(ctx context.Context, s *Server) {
 			return
 		}
 	}
+}
+
+// readySince is when the pod last turned Ready, i.e. when the server came online.
+func readySince(p *corev1.Pod) time.Time {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+			return c.LastTransitionTime.Time
+		}
+	}
+	return time.Time{}
 }
 
 func podReady(p *corev1.Pod) bool {

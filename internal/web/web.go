@@ -46,6 +46,7 @@ type ModpackVersions interface {
 
 func New(cfg config.Config, mgr *servers.Manager, packs ModpackVersions, log *slog.Logger) (*App, error) {
 	funcs := template.FuncMap{
+		"uptime": uptime,
 		"ago": func(t time.Time) string {
 			if t.IsZero() {
 				return ""
@@ -552,6 +553,25 @@ func humanDuration(d time.Duration) string {
 		return plural(h, "hour")
 	}
 	return fmt.Sprintf("%d h %d min", h, m)
+}
+
+// uptime is how long a server has been online, e.g. "3 h 12 min" or "2 d 5 h".
+func uptime(since time.Time) string {
+	if since.IsZero() {
+		return ""
+	}
+	d := time.Since(since)
+	switch {
+	case d < time.Minute:
+		return "less than a minute"
+	case d >= 24*time.Hour:
+		days, h := int(d.Hours())/24, int(d.Hours())%24
+		if h == 0 {
+			return fmt.Sprintf("%d d", days)
+		}
+		return fmt.Sprintf("%d d %d h", days, h)
+	}
+	return humanDuration(d)
 }
 
 func (a *App) render(w http.ResponseWriter, page, tmpl string, data any) {

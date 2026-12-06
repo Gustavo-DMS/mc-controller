@@ -19,6 +19,7 @@
         <code>{{.Address}}</code>
         <span>{{.TypeLabel}}{{if .Version}} {{.Version}}{{end}}</span>
         <span>{{.MemoryGiB}} GB</span>
+        {{with uptime .UpSince}}<span class="muted">up {{.}}</span>{{end}}
         {{if $.User.Admin}}<span class="muted">by {{.Owner}}</span>{{end}}
       </div>
     </a>

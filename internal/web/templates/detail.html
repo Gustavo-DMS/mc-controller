@@ -89,7 +89,7 @@
     <span class="muted">{{if .Modded}}Modpacks take a few minutes to start.{{else}}Usually under a minute.{{end}}</span>
     <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Cancel</button>
   {{else if eq (print .Status) "running"}}
-    <span class="muted">{{if .Players}}{{.Players}}{{else}}Online.{{end}} Sleeps after {{$.SleepAfter}} with nobody online.</span>
+    <span class="muted">{{if .Players}}{{.Players}}{{else}}Online.{{end}}{{with uptime .UpSince}} Up for {{.}}.{{end}} Sleeps after {{$.SleepAfter}} with nobody online.</span>
     <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Stop now</button>
   {{else if eq (print .Status) "stopping"}}
     <span class="muted">Saving the world…</span>
