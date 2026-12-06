@@ -32,11 +32,19 @@ var staticFS embed.FS
 type App struct {
 	cfg   config.Config
 	mgr   *servers.Manager
+	packs ModpackVersions
 	log   *slog.Logger
 	pages map[string]*template.Template
 }
 
-func New(cfg config.Config, mgr *servers.Manager, log *slog.Logger) (*App, error) {
+// ModpackVersions tells which Minecraft version a modpack is built for
+// (modpacks.Resolver), so "Auto" Java can pick the right one.
+type ModpackVersions interface {
+	Modrinth(ctx context.Context, ref string) (string, error)
+	CurseForge(ctx context.Context, pageURL string) (string, error)
+}
+
+func New(cfg config.Config, mgr *servers.Manager, packs ModpackVersions, log *slog.Logger) (*App, error) {
 	funcs := template.FuncMap{
 		"ago": func(t time.Time) string {
 			if t.IsZero() {
@@ -56,7 +64,7 @@ func New(cfg config.Config, mgr *servers.Manager, log *slog.Logger) (*App, error
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, mgr: mgr, log: log, pages: map[string]*template.Template{}}
+	a := &App{cfg: cfg, mgr: mgr, packs: packs, log: log, pages: map[string]*template.Template{}}
 	for _, page := range []string{"index", "detail"} {
 		t, err := template.Must(base.Clone()).ParseFS(templatesFS, "templates/"+page+".html")
 		if err != nil {
@@ -84,6 +92,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /s/{name}/logs", a.logs)
 	mux.HandleFunc("POST /s/{name}/console", a.console)
 	mux.HandleFunc("POST /s/{name}/mods", a.mods)
+	mux.HandleFunc("POST /s/{name}/java", a.java)
+	mux.HandleFunc("POST /s/{name}/properties", a.properties)
 	return securityHeaders(a.authenticate(mux))
 }
 
@@ -202,7 +212,7 @@ func (a *App) index(w http.ResponseWriter, r *http.Request) {
 	d.Types = servers.Types
 	d.Memory = servers.MemoryOptions(a.cfg.MaxMemoryGiB)
 	d.Java = servers.JavaVersions
-	d.Form = formValues{Type: string(servers.Vanilla), Version: "LATEST", Java: servers.DefaultJava, MemoryGiB: min(3, a.cfg.MaxMemoryGiB)}
+	d.Form = formValues{Type: string(servers.Vanilla), Version: "LATEST", Java: servers.JavaAuto, MemoryGiB: min(3, a.cfg.MaxMemoryGiB)}
 	a.render(w, "index", "layout", d)
 }
 
@@ -232,6 +242,7 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) {
 		Java:      r.PostForm.Get("java"),
 		OpName:    r.PostForm.Get("opname"),
 		ModsText:  r.PostForm.Get("mods"),
+		PropsText: r.PostForm.Get("properties"),
 	}
 	if !u.Admin {
 		n, err := a.mgr.CountOwned(r.Context(), u.Name)
@@ -248,11 +259,12 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) {
 		a.flashErr(w, r, err)
 		return
 	}
+	a.pickJava(r.Context(), &req)
 	if err := a.mgr.Create(r.Context(), &req); err != nil {
 		a.flashErr(w, r, err)
 		return
 	}
-	a.log.Info("server created", "user", u.Name, "server", req.Name, "type", req.Type, "version", req.Version, "modpack", req.Modpack, "memory_gib", req.MemoryGiB, "mods", req.Mods)
+	a.log.Info("server created", "user", u.Name, "server", req.Name, "type", req.Type, "version", req.Version, "modpack", req.Modpack, "memory_gib", req.MemoryGiB, "java", req.Java, "mods", req.Mods, "properties", req.Props)
 	// Boot it now: the first start downloads the server or modpack and generates the world.
 	if err := a.mgr.Scale(r.Context(), req.Name, 1); err != nil {
 		a.log.Warn("first start", "server", req.Name, "err", err)
@@ -266,7 +278,7 @@ func (a *App) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.withPlayers(&s)
-	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, SleepAfter: humanDuration(a.cfg.SleepAfter)})
+	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, Java: servers.JavaVersions, SleepAfter: humanDuration(a.cfg.SleepAfter)})
 }
 
 func (a *App) status(w http.ResponseWriter, r *http.Request) {
@@ -373,12 +385,100 @@ func (a *App) mods(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.log.Info("mods set", "user", userFrom(r).Name, "server", s.Name, "mods", mods)
-	switch {
-	case s.Status == servers.Sleeping:
+	if s.Status == servers.Sleeping {
 		msg("Saved. They're installed the next time the server starts.")
-	default:
+	} else {
 		msg("Saved. The server is restarting to install them.")
 	}
+}
+
+// java switches the server's Java version; "auto" picks it again from the
+// Minecraft version or modpack.
+func (a *App) java(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.server(w, r)
+	if !ok {
+		return
+	}
+	msg := func(text string) { a.render(w, "detail", "mods-msg", text) }
+	java := r.FormValue("java")
+	guessed := false
+	if java == servers.JavaAuto {
+		req := servers.Request{Type: s.Type, Version: s.Version, Modpack: s.Modpack, Java: servers.JavaAuto}
+		guessed = a.pickJava(r.Context(), &req)
+		java = req.Java
+	}
+	if !servers.ValidJava(java) {
+		msg("Unknown Java version.")
+		return
+	}
+	if err := a.mgr.SetJava(r.Context(), s.Name, java); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.log.Info("java set", "user", userFrom(r).Name, "server", s.Name, "java", java)
+	text := "Saved: Java " + java + "."
+	if guessed {
+		text += " Couldn't tell which Minecraft version the modpack needs, so this is a guess."
+	}
+	msg(text + restartNote(s))
+}
+
+// properties saves the server's custom server.properties lines.
+func (a *App) properties(w http.ResponseWriter, r *http.Request) {
+	s, ok := a.server(w, r)
+	if !ok {
+		return
+	}
+	msg := func(text string) { a.render(w, "detail", "mods-msg", text) }
+	props, err := servers.ParseProperties(r.FormValue("properties"))
+	if err != nil {
+		var ve *servers.ValidationError
+		if errors.As(err, &ve) {
+			msg(ve.Msg)
+			return
+		}
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.mgr.SetProperties(r.Context(), s.Name, props); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	a.log.Info("properties set", "user", userFrom(r).Name, "server", s.Name, "properties", props)
+	msg("Saved." + restartNote(s))
+}
+
+func restartNote(s servers.Server) string {
+	if s.Status == servers.Sleeping {
+		return " It applies the next time the server starts."
+	}
+	return " The server is restarting."
+}
+
+// pickJava turns "Auto" Java into a version: from the Minecraft version, or
+// for modpacks from the version Modrinth/CurseForge list for the pack. It
+// reports whether it had to guess.
+func (a *App) pickJava(ctx context.Context, req *servers.Request) (guessed bool) {
+	if req.Java != servers.JavaAuto {
+		return false
+	}
+	mc := ""
+	if req.Type == servers.Modrinth || req.Type == servers.CurseForge {
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		var err error
+		if req.Type == servers.Modrinth {
+			mc, err = a.packs.Modrinth(ctx, req.Modpack)
+		} else {
+			mc, err = a.packs.CurseForge(ctx, req.Modpack)
+		}
+		if err != nil {
+			a.log.Warn("modpack version lookup", "modpack", req.Modpack, "err", err)
+		}
+	}
+	guessed = req.PickJava(mc)
+	a.log.Info("java picked", "type", req.Type, "version", req.Version, "modpack", req.Modpack, "minecraft", mc, "java", req.Java, "guessed", guessed)
+	return guessed
 }
 
 var colorCodes = regexp.MustCompile(`§.`)

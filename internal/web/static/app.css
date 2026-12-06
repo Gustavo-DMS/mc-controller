@@ -97,7 +97,10 @@ button.danger:hover { background: var(--red); color: #fff; }
 .facts dd { margin: 0; }
 .wrap { overflow-wrap: anywhere; }
 
-form.mods { display: grid; gap: .5rem; }
+form.mods, form.settings { display: grid; gap: .5rem; }
+form.settings select { width: auto; }
+.advanced summary { cursor: pointer; font-weight: 500; }
+.advanced[open] summary { margin-bottom: .5rem; }
 .mods-row { display: flex; align-items: center; gap: .75rem; }
 .status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 .status-row button { margin-left: auto; }

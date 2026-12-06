@@ -50,12 +50,6 @@ func typeInfo(t Type) (TypeInfo, bool) {
 	return TypeInfo{}, false
 }
 
-// JavaVersions offered, newest first. Each maps to itzg/minecraft-server:stable-java<N>.
-var JavaVersions = []string{"25", "21", "17", "11", "8"}
-
-// DefaultJava runs the latest Minecraft, which needs Java 25.
-const DefaultJava = "25"
-
 // MaxMods caps the Modrinth project list.
 const MaxMods = 100
 
@@ -67,10 +61,12 @@ type Request struct {
 	Version   string // Minecraft version, for non-modpack types
 	Modpack   string // Modrinth slug/URL or CurseForge page URL
 	MemoryGiB int
-	Java      string
+	Java      string // a JavaVersions entry, or JavaAuto until PickJava
 	OpName    string // Minecraft username made operator, optional
 	ModsText  string // as typed: Modrinth projects, comma/space/newline separated
 	Mods      []string
+	PropsText string   // as typed: extra server.properties lines
+	Props     []string // key=value
 }
 
 var (
@@ -102,7 +98,7 @@ func (r *Request) Normalize(maxMemoryGiB int) error {
 	r.Modpack = strings.TrimSpace(r.Modpack)
 	r.OpName = strings.TrimSpace(r.OpName)
 	if r.Java == "" {
-		r.Java = DefaultJava
+		r.Java = JavaAuto
 	}
 
 	if !nameRe.MatchString(r.Name) {
@@ -135,7 +131,7 @@ func (r *Request) Normalize(maxMemoryGiB int) error {
 	if r.MemoryGiB < 1 || r.MemoryGiB > maxMemoryGiB {
 		return invalid("Memory: between 1 and %d GB.", maxMemoryGiB)
 	}
-	if !contains(JavaVersions, r.Java) {
+	if r.Java != JavaAuto && !ValidJava(r.Java) {
 		return invalid("Unknown Java version.")
 	}
 	if r.OpName != "" && !mcUserRe.MatchString(r.OpName) {
@@ -149,6 +145,11 @@ func (r *Request) Normalize(maxMemoryGiB int) error {
 		}
 		r.Mods = mods
 	}
+	props, err := ParseProperties(r.PropsText)
+	if err != nil {
+		return err
+	}
+	r.Props = props
 	return nil
 }
 
@@ -207,7 +208,10 @@ func (r *Request) validateModpack() error {
 }
 
 // Image is the itzg/minecraft-server image for the request's Java version.
-func (r *Request) Image() string { return "itzg/minecraft-server:stable-java" + r.Java }
+func (r *Request) Image() string { return JavaImage(r.Java) }
+
+// JavaImage is the itzg/minecraft-server image for a Java version.
+func JavaImage(java string) string { return "itzg/minecraft-server:stable-java" + java }
 
 // MemoryOptions lists the GB choices for the form.
 func MemoryOptions(max int) []int {

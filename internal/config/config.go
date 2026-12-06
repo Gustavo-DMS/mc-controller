@@ -30,6 +30,9 @@ type Config struct {
 	StorageSize  resource.Quantity
 	QuotaName    string // ResourceQuota shown on the page
 	CFSecret     string // Secret holding CF_API_KEY for CurseForge modpacks
+	// CFAPIKey lets the controller look up which Minecraft version a
+	// CurseForge modpack needs, to pick its Java. Optional.
+	CFAPIKey string
 }
 
 func Load() (Config, error) {
@@ -42,6 +45,7 @@ func Load() (Config, error) {
 		StorageClass: env("STORAGE_CLASS", "local-path"),
 		QuotaName:    env("QUOTA_NAME", "minecraft"),
 		CFSecret:     env("CF_SECRET", "minecraft"),
+		CFAPIKey:     env("CF_API_KEY", ""),
 	}
 	var err error
 	if c.MaxServersPerUser, err = envInt("MAX_SERVERS_PER_USER", 3); err != nil {

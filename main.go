@@ -17,6 +17,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/Gustavo-DMS/mc-controller/internal/config"
+	"github.com/Gustavo-DMS/mc-controller/internal/modpacks"
 	"github.com/Gustavo-DMS/mc-controller/internal/servers"
 	"github.com/Gustavo-DMS/mc-controller/internal/web"
 )
@@ -48,7 +49,7 @@ func run(log *slog.Logger) error {
 		StorageSize:  cfg.StorageSize,
 		CFSecret:     cfg.CFSecret,
 	})
-	app, err := web.New(cfg, mgr, log)
+	app, err := web.New(cfg, mgr, modpacks.New(cfg.CFAPIKey), log)
 	if err != nil {
 		return err
 	}

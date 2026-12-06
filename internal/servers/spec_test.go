@@ -50,7 +50,7 @@ func TestNormalizeDefaults(t *testing.T) {
 	if err := r.Normalize(8); err != nil {
 		t.Fatal(err)
 	}
-	if r.Version != "LATEST" || r.Java != DefaultJava || r.Modpack != "" {
+	if r.Version != "LATEST" || r.Java != JavaAuto || r.Modpack != "" {
 		t.Errorf("defaults not applied: %+v", r)
 	}
 	m := Request{Name: "abc", Type: Modrinth, Modpack: "x", Version: "1.20", MemoryGiB: 6}
@@ -90,7 +90,63 @@ func TestModsOnlyForLoaders(t *testing.T) {
 	if err := f.Normalize(8); err != nil || len(f.Mods) != 1 {
 		t.Errorf("fabric mods: %v %v", f.Mods, err)
 	}
-	if f.Java != "25" {
-		t.Errorf("default Java = %s, want 25 for the latest Minecraft", f.Java)
+	if f.Java != JavaAuto {
+		t.Errorf("default Java = %s, want auto", f.Java)
+	}
+}
+
+func TestJavaForMinecraft(t *testing.T) {
+	for v, want := range map[string]string{
+		"LATEST": "25", "snapshot": "25", "26.1": "25", "26.1.2": "25",
+		"1.21.11": "21", "1.21": "21", "1.20.5": "21", "1.20.6-rc1": "21",
+		"1.20.4": "17", "1.20.1": "17", "1.18.2": "17", "1.17.1": "17",
+		"1.16.5": "8", "1.12.2": "8", "1.7.10": "8",
+	} {
+		if got, ok := JavaForMinecraft(v); !ok || got != want {
+			t.Errorf("%s: got %q %v, want %s", v, got, ok, want)
+		}
+	}
+	for _, v := range []string{"", "1", "abc", "24w14a", "2.0"} {
+		if got, ok := JavaForMinecraft(v); ok {
+			t.Errorf("%q: got %s, want not ok", v, got)
+		}
+	}
+}
+
+func TestPickJava(t *testing.T) {
+	r := Request{Type: Forge, Version: "1.12.2", Java: JavaAuto}
+	if r.PickJava(""); r.Java != "8" {
+		t.Errorf("forge 1.12.2: %s", r.Java)
+	}
+	p := Request{Type: CurseForge, Java: JavaAuto}
+	if guessed := p.PickJava("1.20.1"); guessed || p.Java != "17" {
+		t.Errorf("modpack on 1.20.1: %s %v", p.Java, guessed)
+	}
+	u := Request{Type: CurseForge, Java: JavaAuto}
+	if guessed := u.PickJava(""); !guessed || u.Java != FallbackJava {
+		t.Errorf("unknown modpack: %s %v", u.Java, guessed)
+	}
+	c := Request{Type: Vanilla, Version: "1.12.2", Java: "17"}
+	if c.PickJava(""); c.Java != "17" {
+		t.Errorf("explicit Java overridden: %s", c.Java)
+	}
+}
+
+func TestParseProperties(t *testing.T) {
+	got, err := ParseProperties("difficulty = hard\r\n\n# comment\nmotd=Hi = there\npvp=false\ndifficulty=peaceful\nlevel-seed=")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "difficulty=peaceful|motd=Hi = there|pvp=false|level-seed="
+	if strings.Join(got, "|") != want {
+		t.Errorf("got %q, want %q", strings.Join(got, "|"), want)
+	}
+	for _, bad := range []string{"novalue", "=x", "bad key=1", "rcon.port=1", "server-port=25566", "enable-rcon=false", "a=" + strings.Repeat("x", 257)} {
+		if _, err := ParseProperties(bad); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+	if _, err := ParseProperties(strings.Repeat("a=1\n", 60)); err != nil {
+		t.Errorf("duplicates count once: %v", err)
 	}
 }

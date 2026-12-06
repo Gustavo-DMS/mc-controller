@@ -95,3 +95,15 @@ func TestPasswordsDiffer(t *testing.T) {
 		t.Errorf("RCON passwords must be random")
 	}
 }
+
+func TestBuildProperties(t *testing.T) {
+	r := &Request{Name: "props", Type: Vanilla, Version: "LATEST", MemoryGiB: 2, Java: "25", Props: []string{"pvp=false", "difficulty=hard"}}
+	env := envMap(BuildStatefulSet(r, testOpts).Spec.Template.Spec.Containers[0])
+	if env["CUSTOM_SERVER_PROPERTIES"] != "pvp=false\ndifficulty=hard" {
+		t.Errorf("CUSTOM_SERVER_PROPERTIES = %q", env["CUSTOM_SERVER_PROPERTIES"])
+	}
+	r.Props = nil
+	if _, has := envMap(BuildStatefulSet(r, testOpts).Spec.Template.Spec.Containers[0])["CUSTOM_SERVER_PROPERTIES"]; has {
+		t.Errorf("no properties, no env var")
+	}
+}

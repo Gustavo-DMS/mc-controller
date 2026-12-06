@@ -36,6 +36,7 @@ const (
 	rconPort      = 25575
 	envRCONPass   = "RCON_PASSWORD"
 	envMods       = "MODRINTH_PROJECTS"
+	envProps      = "CUSTOM_SERVER_PROPERTIES" // newline-separated key=value
 )
 
 // Options are the cluster-side settings for new servers.
@@ -116,6 +117,9 @@ func BuildStatefulSet(r *Request, o Options) *appsv1.StatefulSet {
 	}
 	if len(r.Mods) > 0 {
 		env = append(env, corev1.EnvVar{Name: envMods, Value: strings.Join(r.Mods, ",")})
+	}
+	if len(r.Props) > 0 {
+		env = append(env, corev1.EnvVar{Name: envProps, Value: strings.Join(r.Props, "\n")})
 	}
 
 	var envFrom []corev1.EnvFromSource

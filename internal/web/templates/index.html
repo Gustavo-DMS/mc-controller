@@ -44,15 +44,24 @@
       </label>
       <label>Java
         <select name="java">
+          <option value="auto"{{if eq "auto" $.Form.Java}} selected{{end}}>Auto</option>
           {{range .Java}}<option value="{{.}}"{{if eq . $.Form.Java}} selected{{end}}>Java {{.}}</option>{{end}}
         </select>
-        <small>Latest Minecraft: 25. 1.20.5-1.21.x (most modpacks): 21. 1.17-1.20.4: 17. 1.16 and older: 8.</small>
+        <small>Auto picks it from the Minecraft version, or the one the modpack is made for. You can change it later.</small>
       </label>
     </div>
 
     <label><span>Your Minecraft username <span class="muted">(optional, made operator)</span></span>
       <input name="opname" maxlength="16" autocomplete="off">
     </label>
+
+    <details class="advanced">
+      <summary>server.properties <span class="muted">(optional)</span></summary>
+      <label>
+        <textarea name="properties" rows="4" placeholder="difficulty=hard&#10;pvp=false&#10;view-distance=12" spellcheck="false"></textarea>
+        <small>One <code>name=value</code> per line, written into <code>server.properties</code>. You can change these later.</small>
+      </label>
+    </details>
 
     <button type="submit">Create server</button>
     <p class="muted small">It starts right away. With nobody online for {{.SleepAfter}} it goes to sleep, and the first player who joins wakes it up.</p>

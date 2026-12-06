@@ -55,6 +55,7 @@ type Server struct {
 	Message   string // why it's blocked, if it is
 	Players   string // filled in by the caller when the server is running
 	Mods      []string
+	Props     []string // custom server.properties lines, key=value
 }
 
 func (s Server) Modded() bool { ti, _ := typeInfo(s.Type); return ti.Modpack }
@@ -72,6 +73,9 @@ func (s Server) ModsNoun() string {
 
 // ModsText is the list one per line, for the edit box.
 func (s Server) ModsText() string { return strings.Join(s.Mods, "\n") }
+
+// PropsText is the custom server.properties, one per line, for the edit box.
+func (s Server) PropsText() string { return strings.Join(s.Props, "\n") }
 
 type Manager struct {
 	kc   kubernetes.Interface
@@ -161,6 +165,9 @@ func (m *Manager) toServer(sts *appsv1.StatefulSet, pod *corev1.Pod) Server {
 			if e.Name == envMods && e.Value != "" {
 				s.Mods = strings.Split(e.Value, ",")
 			}
+			if e.Name == envProps && e.Value != "" {
+				s.Props = strings.Split(e.Value, "\n")
+			}
 		}
 	}
 	want := sts.Spec.Replicas != nil && *sts.Spec.Replicas > 0
@@ -233,6 +240,7 @@ func (m *Manager) CountOwned(ctx context.Context, user string) (int, error) {
 
 // Create creates the Service and the (sleeping) StatefulSet.
 func (m *Manager) Create(ctx context.Context, r *Request) error {
+	r.PickJava("") // the caller normally has already, with the modpack's version
 	// A world left behind under this name would be silently reused.
 	if _, err := m.kc.CoreV1().PersistentVolumeClaims(m.ns).Get(ctx, PVCName(r.Name), metav1.GetOptions{}); err == nil {
 		return invalid("The name %q still has an old world attached. Pick another name.", r.Name)
@@ -269,19 +277,50 @@ func (m *Manager) Scale(ctx context.Context, name string, replicas int32) error 
 	return err
 }
 
-// SetMods replaces the server's Modrinth mod/plugin list. The pod template
-// changes, so a running server restarts to install them; a sleeping one gets
-// them when it wakes.
+// SetMods replaces the server's Modrinth mod/plugin list.
 func (m *Manager) SetMods(ctx context.Context, name string, mods []string) error {
-	entry := map[string]any{"name": envMods, "value": strings.Join(mods, ",")}
-	if len(mods) == 0 {
-		entry = map[string]any{"name": envMods, "$patch": "delete"}
+	return m.setEnv(ctx, name, envMods, strings.Join(mods, ","))
+}
+
+// SetProperties replaces the server's custom server.properties lines.
+func (m *Manager) SetProperties(ctx context.Context, name string, props []string) error {
+	return m.setEnv(ctx, name, envProps, strings.Join(props, "\n"))
+}
+
+// SetJava switches the server to another Java version's image.
+func (m *Manager) SetJava(ctx context.Context, name, java string) error {
+	if !ValidJava(java) {
+		return invalid("Unknown Java version.")
 	}
-	patch, err := json.Marshal(map[string]any{
+	return m.patchTemplate(ctx, name, map[string]any{
+		"metadata": map[string]any{"annotations": map[string]any{annJava: java}},
+		"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
+			"containers": []any{map[string]any{"name": containerName, "image": JavaImage(java)}},
+		}}},
+	})
+}
+
+// setEnv sets one env var on the server container, or removes it when value
+// is empty.
+func (m *Manager) setEnv(ctx context.Context, name, key, value string) error {
+	entry := map[string]any{"name": key, "value": value}
+	if value == "" {
+		entry = map[string]any{"name": key, "$patch": "delete"}
+	}
+	return m.patchTemplate(ctx, name, map[string]any{
 		"spec": map[string]any{"template": map[string]any{"spec": map[string]any{
 			"containers": []any{map[string]any{"name": containerName, "env": []any{entry}}},
 		}}},
 	})
+}
+
+// patchTemplate applies a strategic merge patch that changes the pod
+// template. A running server restarts with it; a sleeping one uses it when it
+// wakes. A pod that isn't ready (crash-looping, say on the wrong Java) is
+// deleted: the StatefulSet's rolling update waits for it to become ready
+// first, which it never would.
+func (m *Manager) patchTemplate(ctx context.Context, name string, p map[string]any) error {
+	patch, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
@@ -289,7 +328,23 @@ func (m *Manager) SetMods(ctx context.Context, name string, mods []string) error
 	if apierrors.IsNotFound(err) {
 		return ErrNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	pod, err := m.kc.CoreV1().Pods(m.ns).Get(ctx, podName(name), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if pod.DeletionTimestamp == nil && !podReady(pod) {
+		err = m.kc.CoreV1().Pods(m.ns).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("restart stuck pod: %w", err)
+		}
+	}
+	return nil
 }
 
 // Delete removes the server and its world.

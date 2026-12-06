@@ -20,6 +20,15 @@ Authelia rule).
 - **Users** come from Authelia's forward-auth headers (`Remote-User`,
   `Remote-Groups`). Members of `ADMIN_GROUP` see and manage every server; others
   see only their own and may own `MAX_SERVERS_PER_USER`.
+- **Java**: "Auto" picks it from the Minecraft version (1.16 and older 8,
+  1.17-1.20.4 17, 1.20.5-1.21.x 21, 26.x 25). For modpacks it asks Modrinth, or
+  CurseForge with `CF_API_KEY`, which Minecraft version the pack is built for;
+  if that fails it uses 21. Owners can switch Java on the server page.
+- **server.properties**: owners add `name=value` lines (itzg's
+  `CUSTOM_SERVER_PROPERTIES`). Ports, `server-ip` and RCON settings are refused:
+  they'd cut the server off from mc-router or the console.
+- **Settings changes** (mods, Java, properties) patch the pod template. A pod
+  that isn't ready is deleted, since a rolling update waits on it forever.
 - **Console**: live log over Server-Sent Events, and commands over RCON. Each
   server gets a random RCON password, stored in its StatefulSet's env; RCON is
   never exposed outside the cluster.
@@ -28,7 +37,8 @@ Authelia rule).
 ```
 main.go                     config, Kubernetes client, HTTP server
 internal/config             environment variables
-internal/servers            request validation, object builders, Kubernetes operations
+internal/servers            request validation, Java choice, object builders, Kubernetes operations
+internal/modpacks           Minecraft version of a Modrinth/CurseForge modpack
 internal/rcon               minimal RCON client
 internal/web                handlers, auth, templates, static files (embedded)
 ```
@@ -47,6 +57,7 @@ internal/web                handlers, auth, templates, static files (embedded)
 | `STORAGE_CLASS` / `STORAGE_SIZE` | `local-path` / `10Gi` | world volume |
 | `QUOTA_NAME` | `minecraft` | ResourceQuota shown as the memory bar |
 | `CF_SECRET` | `minecraft` | Secret with `CF_API_KEY`, for CurseForge modpacks |
+| `CF_API_KEY` | | optional: lets "Auto" Java look up CurseForge modpacks |
 | `DEV_USER` | | **local only**: act as this admin when there's no `Remote-User` |
 
 ## Security notes
@@ -57,7 +68,10 @@ internal/web                handlers, auth, templates, static files (embedded)
 - State-changing requests need the `HX-Request` header (CSRF), and the CSP
   allows only same-origin scripts and styles.
 - RBAC (infra repo) is limited to the namespace and to StatefulSets, Services,
-  PVCs, pods/logs, events and the quota. No Secrets.
+  PVCs, pods/logs (and deleting stuck pods), events and the quota. No Secrets:
+  the CurseForge key comes in as an env var.
+- The controller calls out to api.modrinth.com and api.curseforge.com, only
+  when a modpack server is created or set to "Auto" Java.
 
 ## Develop
 

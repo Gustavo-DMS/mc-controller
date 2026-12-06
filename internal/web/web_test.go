@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,6 +26,23 @@ import (
 )
 
 const ns = "minecraft"
+
+// fakePacks knows two modpacks; everything else fails, as when the API is down.
+type fakePacks struct{}
+
+func (fakePacks) Modrinth(_ context.Context, ref string) (string, error) {
+	if ref == "old-pack" {
+		return "1.12.2", nil
+	}
+	return "", errors.New("down")
+}
+
+func (fakePacks) CurseForge(_ context.Context, u string) (string, error) {
+	if u == "https://www.curseforge.com/minecraft/modpacks/skyfactory-4" {
+		return "1.12.2", nil
+	}
+	return "", errors.New("down")
+}
 
 func newTestApp(t *testing.T) (http.Handler, *fake.Clientset) {
 	t.Helper()
@@ -50,7 +68,7 @@ func newTestApp(t *testing.T) (http.Handler, *fake.Clientset) {
 		SleepAfter: 12 * time.Hour,
 	}
 	mgr := servers.NewManager(kc, ns, servers.Options{Domain: cfg.Domain, StorageClass: cfg.StorageClass, StorageSize: cfg.StorageSize, CFSecret: cfg.CFSecret})
-	app, err := New(cfg, mgr, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	app, err := New(cfg, mgr, fakePacks{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,5 +305,131 @@ func TestMods(t *testing.T) {
 	w = do(t, h, req{method: "POST", path: "/s/plain/mods", user: "alice", htmx: true, form: url.Values{"mods": {"lithium"}}})
 	if !strings.Contains(w.Body.String(), "doesn&#39;t take mods") {
 		t.Errorf("vanilla accepted mods: %s", w.Body.String())
+	}
+}
+
+func image(t *testing.T, kc *fake.Clientset, name string) (string, string) {
+	t.Helper()
+	sts, err := kc.AppsV1().StatefulSets(ns).Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sts.Spec.Template.Spec.Containers[0].Image, sts.Annotations["minecraft.gustavodms.com.br/java"]
+}
+
+func TestAutoJava(t *testing.T) {
+	h, kc := newTestApp(t)
+	cases := []struct {
+		name string
+		form url.Values
+		want string
+	}{
+		{"latest", url.Values{"type": {"VANILLA"}, "version": {"LATEST"}}, "25"},
+		{"forge", url.Values{"type": {"FORGE"}, "version": {"1.12.2"}}, "8"},
+		{"paper", url.Values{"type": {"PAPER"}, "version": {"1.20.1"}}, "17"},
+		{"sky", url.Values{"type": {"AUTO_CURSEFORGE"}, "modpack": {"https://www.curseforge.com/minecraft/modpacks/skyfactory-4"}}, "8"},
+		{"oldpack", url.Values{"type": {"MODRINTH"}, "modpack": {"old-pack"}}, "8"},
+		{"unknown", url.Values{"type": {"MODRINTH"}, "modpack": {"some-pack"}}, "21"}, // lookup failed: fallback
+	}
+	for _, c := range cases {
+		c.form.Set("name", c.name)
+		c.form.Set("memory", "2")
+		c.form.Set("java", "auto")
+		if w := do(t, h, req{method: "POST", path: "/servers", user: "root", groups: "admins", form: c.form, htmx: true}); w.Header().Get("HX-Redirect") == "" {
+			t.Fatalf("%s: %s", c.name, w.Body.String())
+		}
+		img, ann := image(t, kc, c.name)
+		if img != "itzg/minecraft-server:stable-java"+c.want || ann != c.want {
+			t.Errorf("%s: image %s, annotation %s, want Java %s", c.name, img, ann, c.want)
+		}
+	}
+}
+
+func TestSetJava(t *testing.T) {
+	h, kc := newTestApp(t)
+	ctx := context.Background()
+	form := url.Values{"name": {"sky"}, "type": {"AUTO_CURSEFORGE"}, "modpack": {"https://www.curseforge.com/minecraft/modpacks/skyfactory-4"}, "memory": {"8"}, "java": {"25"}}
+	do(t, h, req{method: "POST", path: "/servers", user: "alice", form: form, htmx: true})
+	// A crash-looping pod: never ready.
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "sky-0", Namespace: ns, Labels: map[string]string{
+		"app.kubernetes.io/managed-by": "mc-controller", "minecraft.gustavodms.com.br/server": "sky"}}}
+	if _, err := kc.CoreV1().Pods(ns).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do(t, h, req{method: "POST", path: "/s/sky/java", user: "alice", htmx: true, form: url.Values{"java": {"8"}}})
+	if !strings.Contains(w.Body.String(), "Saved: Java 8") {
+		t.Errorf("set java: %s", w.Body.String())
+	}
+	if img, ann := image(t, kc, "sky"); img != "itzg/minecraft-server:stable-java8" || ann != "8" {
+		t.Errorf("after set: %s %s", img, ann)
+	}
+	if _, err := kc.CoreV1().Pods(ns).Get(ctx, "sky-0", metav1.GetOptions{}); err == nil {
+		t.Errorf("stuck pod should be deleted so it restarts on the new image")
+	}
+	sts, _ := kc.AppsV1().StatefulSets(ns).Get(ctx, "sky", metav1.GetOptions{})
+	if len(sts.Spec.Template.Spec.Containers[0].Env) < 6 {
+		t.Errorf("patch dropped env vars")
+	}
+
+	do(t, h, req{method: "POST", path: "/s/sky/java", user: "alice", htmx: true, form: url.Values{"java": {"21"}}})
+	w = do(t, h, req{method: "POST", path: "/s/sky/java", user: "alice", htmx: true, form: url.Values{"java": {"auto"}}})
+	if img, _ := image(t, kc, "sky"); img != "itzg/minecraft-server:stable-java8" || !strings.Contains(w.Body.String(), "Java 8") {
+		t.Errorf("auto on the server page: %s %s", img, w.Body.String())
+	}
+
+	if w := do(t, h, req{method: "POST", path: "/s/sky/java", user: "alice", htmx: true, form: url.Values{"java": {"7"}}}); !strings.Contains(w.Body.String(), "Unknown Java") {
+		t.Errorf("bad java: %s", w.Body.String())
+	}
+	if w := do(t, h, req{method: "POST", path: "/s/sky/java", user: "bob", htmx: true, form: url.Values{"java": {"8"}}}); w.Code != http.StatusNotFound {
+		t.Errorf("bob changes alice's java: %d", w.Code)
+	}
+	if w := do(t, h, req{method: "GET", path: "/s/sky", user: "alice"}); !strings.Contains(w.Body.String(), `<option value="8" selected>`) {
+		t.Errorf("detail page doesn't select the current Java")
+	}
+}
+
+func TestProperties(t *testing.T) {
+	h, kc := newTestApp(t)
+	ctx := context.Background()
+	propsEnv := func() (string, bool) {
+		sts, _ := kc.AppsV1().StatefulSets(ns).Get(ctx, "props", metav1.GetOptions{})
+		for _, e := range sts.Spec.Template.Spec.Containers[0].Env {
+			if e.Name == "CUSTOM_SERVER_PROPERTIES" {
+				return e.Value, true
+			}
+		}
+		return "", false
+	}
+	form := vanilla("props")
+	form.Set("properties", "pvp=false\ndifficulty=hard")
+	do(t, h, req{method: "POST", path: "/servers", user: "alice", form: form, htmx: true})
+	if v, _ := propsEnv(); v != "pvp=false\ndifficulty=hard" {
+		t.Errorf("after create: %q", v)
+	}
+	if w := do(t, h, req{method: "GET", path: "/s/props", user: "alice"}); !strings.Contains(w.Body.String(), "pvp=false\ndifficulty=hard") {
+		t.Errorf("detail page doesn't show the properties")
+	}
+
+	w := do(t, h, req{method: "POST", path: "/s/props/properties", user: "alice", htmx: true, form: url.Values{"properties": {"view-distance=12"}}})
+	if !strings.Contains(w.Body.String(), "Saved") {
+		t.Errorf("set: %s", w.Body.String())
+	}
+	if v, _ := propsEnv(); v != "view-distance=12" {
+		t.Errorf("after edit: %q", v)
+	}
+	w = do(t, h, req{method: "POST", path: "/s/props/properties", user: "alice", htmx: true, form: url.Values{"properties": {"rcon.port=1"}}})
+	if !strings.Contains(w.Body.String(), "can&#39;t be changed") {
+		t.Errorf("blocked property accepted: %s", w.Body.String())
+	}
+	do(t, h, req{method: "POST", path: "/s/props/properties", user: "alice", htmx: true, form: url.Values{"properties": {""}}})
+	if _, has := propsEnv(); has {
+		t.Errorf("empty list should remove the env var")
+	}
+
+	form = vanilla("badprops")
+	form.Set("properties", "server-port=1")
+	if w := do(t, h, req{method: "POST", path: "/servers", user: "alice", form: form, htmx: true}); !strings.Contains(w.Body.String(), "server-port") {
+		t.Errorf("create with blocked property: %s", w.Body.String())
 	}
 }

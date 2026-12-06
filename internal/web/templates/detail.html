@@ -44,6 +44,32 @@
 </section>
 {{end}}
 
+<section class="card">
+  <h2>Java</h2>
+  <form hx-post="/s/{{.Name}}/java" hx-target="#java-msg" hx-disabled-elt="find button" class="settings"
+        hx-confirm="{{if ne (print .Status) "sleeping"}}Saving restarts the server. Continue?{{end}}">
+    <div class="mods-row">
+      <select name="java" aria-label="Java version">
+        <option value="auto">Auto</option>
+        {{range $.Java}}<option value="{{.}}"{{if eq . $.Server.Java}} selected{{end}}>Java {{.}}</option>{{end}}
+      </select>
+      <button type="submit">Save Java</button>
+      <span id="java-msg" class="muted"></span>
+    </div>
+    <small class="muted">If the server won't start, check the console. <code>URLClassLoader</code> or <code>ClassCastException</code> at startup: use Java 8. <code>UnsupportedClassVersionError</code> or <code>class file version</code>: use a newer Java. Errors about <code>Mixin</code> on Forge: try 17.</small>
+  </form>
+</section>
+
+<section class="card">
+  <h2>server.properties</h2>
+  <form hx-post="/s/{{.Name}}/properties" hx-target="#props-msg" hx-disabled-elt="find button" class="mods"
+        hx-confirm="{{if ne (print .Status) "sleeping"}}Saving restarts the server. Continue?{{end}}">
+    <textarea name="properties" rows="5" spellcheck="false" placeholder="difficulty=hard&#10;pvp=false&#10;view-distance=12">{{.PropsText}}</textarea>
+    <small class="muted">One <code>name=value</code> per line. These are written into <code>server.properties</code> every time the server starts, over its other settings. Removing a line doesn't undo it: set the old value instead.</small>
+    <div class="mods-row"><button type="submit">Save properties</button><span id="props-msg" class="muted"></span></div>
+  </form>
+</section>
+
 <section class="card danger">
   <h2>Delete</h2>
   <p class="muted">Deletes the server and its world. Backups are kept by the admin for a while, but don't count on them.</p>
