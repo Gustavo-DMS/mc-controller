@@ -1,0 +1,62 @@
+package servers
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestNormalize(t *testing.T) {
+	ok := []Request{
+		{Name: "survival", Type: Vanilla, MemoryGiB: 2},
+		{Name: " Survival-2 ", Type: Paper, Version: "1.21.4", MemoryGiB: 3, Java: "21", OpName: "Steve_1"},
+		{Name: "pack", Type: Modrinth, Modpack: "fabulously-optimized", MemoryGiB: 6},
+		{Name: "pack2", Type: Modrinth, Modpack: "https://modrinth.com/modpack/cobblemon-fabric", MemoryGiB: 6},
+		{Name: "atm", Type: CurseForge, Modpack: "https://www.curseforge.com/minecraft/modpacks/all-the-mods-10", MemoryGiB: 8},
+		{Name: "snap", Type: Vanilla, Version: "snapshot", MemoryGiB: 2},
+	}
+	for _, r := range ok {
+		if err := r.Normalize(8); err != nil {
+			t.Errorf("%+v: unexpected error %v", r, err)
+		}
+	}
+
+	bad := map[string]Request{
+		"short name":       {Name: "ab", Type: Vanilla, MemoryGiB: 2},
+		"dash at end":      {Name: "abc-", Type: Vanilla, MemoryGiB: 2},
+		"dots":             {Name: "a.bc", Type: Vanilla, MemoryGiB: 2},
+		"reserved":         {Name: "mc-router", Type: Vanilla, MemoryGiB: 2},
+		"unknown type":     {Name: "abc", Type: "BUKKIT", MemoryGiB: 2},
+		"bad version":      {Name: "abc", Type: Vanilla, Version: "1.21; rm -rf", MemoryGiB: 2},
+		"too much memory":  {Name: "abc", Type: Vanilla, MemoryGiB: 9},
+		"no memory":        {Name: "abc", Type: Vanilla},
+		"bad java":         {Name: "abc", Type: Vanilla, MemoryGiB: 2, Java: "7"},
+		"bad op":           {Name: "abc", Type: Vanilla, MemoryGiB: 2, OpName: "a b"},
+		"no modpack":       {Name: "abc", Type: Modrinth, MemoryGiB: 6},
+		"cf not a cf link": {Name: "abc", Type: CurseForge, Modpack: "https://evil.example/minecraft/modpacks/x", MemoryGiB: 6},
+		"modrinth http":    {Name: "abc", Type: Modrinth, Modpack: "http://modrinth.com/modpack/x", MemoryGiB: 6},
+	}
+	for why, r := range bad {
+		err := r.Normalize(8)
+		var ve *ValidationError
+		if !errors.As(err, &ve) {
+			t.Errorf("%s: want a ValidationError, got %v", why, err)
+		}
+	}
+}
+
+func TestNormalizeDefaults(t *testing.T) {
+	r := Request{Name: "abc", Type: Vanilla, MemoryGiB: 2, Modpack: "leftover"}
+	if err := r.Normalize(8); err != nil {
+		t.Fatal(err)
+	}
+	if r.Version != "LATEST" || r.Java != DefaultJava || r.Modpack != "" {
+		t.Errorf("defaults not applied: %+v", r)
+	}
+	m := Request{Name: "abc", Type: Modrinth, Modpack: "x", Version: "1.20", MemoryGiB: 6}
+	if err := m.Normalize(8); err != nil {
+		t.Fatal(err)
+	}
+	if m.Version != "" {
+		t.Errorf("modpack kept a version: %+v", m)
+	}
+}

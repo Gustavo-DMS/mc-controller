@@ -1,0 +1,34 @@
+{{define "flash"}}<div class="flash">{{.}}</div>{{end}}
+
+{{define "badge"}}<span class="badge {{.}}">{{if eq (print .) "sleeping"}}Sleeping{{else if eq (print .) "starting"}}Starting{{else if eq (print .) "running"}}Online{{else if eq (print .) "stopping"}}Stopping{{else}}Blocked{{end}}</span>{{end}}
+
+{{define "server-list"}}
+{{if .Quota.HardGiB}}
+<div class="quota" title="Memory used by running servers, out of the total for everyone">
+  <progress max="{{printf "%.1f" .Quota.HardGiB}}" value="{{printf "%.1f" .Quota.UsedGiB}}"{{if ge .Quota.Percent 85}} class="full"{{end}}></progress>
+  <span>{{printf "%.1f" .Quota.UsedGiB}} / {{printf "%.0f" .Quota.HardGiB}} GB in use by running servers</span>
+</div>
+{{end}}
+{{if .Servers}}
+<ul class="servers">
+  {{range .Servers}}
+  <li>
+    <a href="/s/{{.Name}}">
+      <div class="row1"><strong>{{.Name}}</strong>{{template "badge" .Status}}</div>
+      <div class="row2">
+        <code>{{.Address}}</code>
+        <span>{{.TypeLabel}}{{if .Version}} {{.Version}}{{end}}</span>
+        <span>{{.MemoryGiB}} GB</span>
+        {{if $.User.Admin}}<span class="muted">by {{.Owner}}</span>{{end}}
+      </div>
+    </a>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<p class="muted">No servers yet. Create one below.</p>
+{{end}}
+{{end}}
+
+{{define "console-line"}}<div class="cl"><span class="cmd">&gt; {{.Command}}</span>{{if .Output}}
+<span class="out">{{.Output}}</span>{{end}}</div>{{end}}

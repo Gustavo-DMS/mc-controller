@@ -1,0 +1,64 @@
+{{define "content"}}
+{{with .Server}}
+<p><a href="/" class="muted">← All servers</a></p>
+<h1>{{.Name}}</h1>
+
+<section class="card">
+  <div class="address">
+    <code id="addr">{{.Address}}</code>
+    <button type="button" class="ghost" data-copy="#addr">Copy</button>
+  </div>
+  <dl class="facts">
+    <dt>Type</dt><dd>{{.TypeLabel}}{{if .Version}} {{.Version}}{{end}}</dd>
+    {{if .Modpack}}<dt>Modpack</dt><dd class="wrap">{{.Modpack}}</dd>{{end}}
+    <dt>Memory</dt><dd>{{.MemoryGiB}} GB</dd>
+    <dt>Java</dt><dd>{{.Java}}</dd>
+    <dt>Owner</dt><dd>{{.Owner}}</dd>
+    <dt>Created</dt><dd>{{ago .CreatedAt}}</dd>
+  </dl>
+</section>
+
+<section id="status" class="card" hx-get="/s/{{.Name}}/status" hx-trigger="every 3s" hx-swap="innerHTML">
+  {{template "status" $}}
+</section>
+
+<section class="card">
+  <h2>Console</h2>
+  <pre id="logs" class="logs" data-src="/s/{{.Name}}/logs"></pre>
+  <div id="console-out" class="console-out"></div>
+  <form hx-post="/s/{{.Name}}/console" hx-target="#console-out" hx-swap="beforeend" class="console" id="console-form">
+    <input name="command" placeholder="Command, e.g. whitelist add Steve" autocomplete="off">
+    <button type="submit">Run</button>
+  </form>
+</section>
+
+<section class="card danger">
+  <h2>Delete</h2>
+  <p class="muted">Deletes the server and its world. Backups are kept by the admin for a while, but don't count on them.</p>
+  <button class="danger" hx-delete="/s/{{.Name}}" hx-confirm="Delete {{.Name}} and its world? This can't be undone.">Delete {{.Name}}</button>
+</section>
+{{end}}
+{{end}}
+
+{{define "status"}}
+{{with .Server}}
+<div class="status-row">
+  {{template "badge" .Status}}
+  {{if eq (print .Status) "sleeping"}}
+    <span class="muted">Join the server to wake it up, or</span>
+    <button hx-post="/s/{{.Name}}/start" hx-target="#status">Start now</button>
+  {{else if eq (print .Status) "starting"}}
+    <span class="muted">{{if .Modded}}Modpacks take a few minutes to start.{{else}}Usually under a minute.{{end}}</span>
+    <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Cancel</button>
+  {{else if eq (print .Status) "running"}}
+    <span class="muted">{{if .Players}}{{.Players}}{{else}}Online.{{end}} Sleeps after 15 min with nobody online.</span>
+    <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Stop now</button>
+  {{else if eq (print .Status) "stopping"}}
+    <span class="muted">Saving the world…</span>
+  {{else}}
+    <span class="warn">{{.Message}}</span>
+    <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Cancel</button>
+  {{end}}
+</div>
+{{end}}
+{{end}}

@@ -1,0 +1,59 @@
+{{define "content"}}
+<section>
+  <h1>{{if .User.Admin}}All servers{{else}}Your servers{{end}}</h1>
+  <div id="servers" hx-get="/servers" hx-trigger="every 5s" hx-swap="innerHTML">
+    {{template "server-list" .}}
+  </div>
+</section>
+
+<section class="card">
+  <h2>New server</h2>
+  {{if .CanCreate}}
+  <form hx-post="/servers" hx-disabled-elt="find button" class="new">
+    <label>Name
+      <input name="name" required pattern="[a-z0-9][a-z0-9\-]{1,18}[a-z0-9]" maxlength="20" placeholder="survival" autocomplete="off">
+      <small>Players join at <code><span id="name-preview">name</span>.{{.Domain}}</code></small>
+    </label>
+
+    <label>Type
+      <select name="type" id="type">
+        {{range .Types}}<option value="{{.Type}}" data-modpack="{{.Modpack}}"{{if eq (print .Type) $.Form.Type}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+    </label>
+
+    <label data-show="server">Minecraft version
+      <input name="version" value="{{.Form.Version}}" placeholder="LATEST or 1.21.4">
+    </label>
+
+    <label data-show="modpack" hidden>Modpack
+      <input name="modpack" placeholder="Modrinth slug, or the modpack's page link">
+      <small>Modrinth: e.g. <code>fabulously-optimized</code>. CurseForge: the page link, like <code>https://www.curseforge.com/minecraft/modpacks/…</code></small>
+    </label>
+
+    <div class="two">
+      <label>Memory
+        <select name="memory" id="memory">
+          {{range .Memory}}<option value="{{.}}"{{if eq . $.Form.MemoryGiB}} selected{{end}}>{{.}} GB</option>{{end}}
+        </select>
+        <small>Vanilla: 2-3 GB. Modpacks: 6-8 GB.</small>
+      </label>
+      <label>Java
+        <select name="java">
+          {{range .Java}}<option value="{{.}}"{{if eq . $.Form.Java}} selected{{end}}>Java {{.}}</option>{{end}}
+        </select>
+        <small>1.21.x: 21. 1.17-1.20.4: 17. 1.16 and older: 8.</small>
+      </label>
+    </div>
+
+    <label><span>Your Minecraft username <span class="muted">(optional, made operator)</span></span>
+      <input name="opname" maxlength="16" autocomplete="off">
+    </label>
+
+    <button type="submit">Create server</button>
+    <p class="muted small">It starts right away. With nobody online for 15 minutes it goes to sleep, and the first player who joins wakes it up.</p>
+  </form>
+  {{else}}
+  <p class="muted">You have {{.Owned}} of {{.MaxOwned}} servers. Delete one to create another.</p>
+  {{end}}
+</section>
+{{end}}

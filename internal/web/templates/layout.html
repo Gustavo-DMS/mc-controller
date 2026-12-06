@@ -1,0 +1,22 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <title>{{if .Server.Name}}{{.Server.Name}} · {{end}}Minecraft servers</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a href="/" class="brand"><span class="block"></span>Minecraft servers</a>
+    <span class="who">{{.User.Name}}{{if .User.Admin}} <span class="tag">admin</span>{{end}}</span>
+  </header>
+  <main>
+    <div id="flash" role="alert"></div>
+    {{template "content" .}}
+  </main>
+</body>
+</html>{{end}}

@@ -1,0 +1,71 @@
+# mc-controller
+
+Self-service Minecraft servers on Kubernetes. Friends log in (through Authelia),
+pick vanilla, Paper, Fabric, Forge, NeoForge or a Modrinth/CurseForge modpack,
+and get `<name>.mc.gustavodms.com.br`. Servers sleep when nobody plays and wake
+when someone joins.
+
+Deployed by `Gaia-Esmaltes/infra`, `apps/minecraft` (mc-router, quota, RBAC,
+Authelia rule).
+
+## How it works
+
+- **No database.** Each server is a StatefulSet + Service + PVC in one namespace,
+  built from [itzg/minecraft-server](https://docker-minecraft-server.readthedocs.io).
+  Owner, type, version and memory are annotations on them.
+- **Sleep and wake** is [mc-router](https://github.com/itzg/mc-router)'s job: it
+  routes by hostname, scales a StatefulSet 0 → 1 on login and back to 0 when idle.
+  The controller only creates servers asleep, starts them once after creation,
+  and offers Start/Stop buttons.
+- **Users** come from Authelia's forward-auth headers (`Remote-User`,
+  `Remote-Groups`). Members of `ADMIN_GROUP` see and manage every server; others
+  see only their own and may own `MAX_SERVERS_PER_USER`.
+- **Console**: live log over Server-Sent Events, and commands over RCON. Each
+  server gets a random RCON password, stored in its StatefulSet's env; RCON is
+  never exposed outside the cluster.
+- **UI**: Go templates + [htmx](https://htmx.org) (vendored), no build step.
+
+```
+main.go                     config, Kubernetes client, HTTP server
+internal/config             environment variables
+internal/servers            request validation, object builders, Kubernetes operations
+internal/rcon               minimal RCON client
+internal/web                handlers, auth, templates, static files (embedded)
+```
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `ADDR` | `:8080` | listen address |
+| `NAMESPACE` | the pod's namespace | where servers live |
+| `SERVER_DOMAIN` | `mc.gustavodms.com.br` | servers are `<name>.<SERVER_DOMAIN>` |
+| `ADMIN_GROUP` | `admins` | Authelia group with access to every server |
+| `MAX_SERVERS_PER_USER` | `3` | for non-admins; sleeping servers count |
+| `MAX_MEMORY_GIB` | `8` | heap per server; the pod gets +1.5 GiB |
+| `STORAGE_CLASS` / `STORAGE_SIZE` | `local-path` / `10Gi` | world volume |
+| `QUOTA_NAME` | `minecraft` | ResourceQuota shown as the memory bar |
+| `CF_SECRET` | `minecraft` | Secret with `CF_API_KEY`, for CurseForge modpacks |
+| `DEV_USER` | | **local only**: act as this admin when there's no `Remote-User` |
+
+## Security notes
+
+- The `Remote-User` header is trusted, so the pod must only be reachable
+  through Traefik + Authelia (the infra repo adds a NetworkPolicy). Never set
+  `DEV_USER` in the cluster.
+- State-changing requests need the `HX-Request` header (CSRF), and the CSP
+  allows only same-origin scripts and styles.
+- RBAC (infra repo) is limited to the namespace and to StatefulSets, Services,
+  PVCs, pods/logs, events and the quota. No Secrets.
+
+## Develop
+
+```bash
+go test ./...
+# Against a real cluster with your kubeconfig. Careful: it changes real servers.
+DEV_USER=gustavo NAMESPACE=minecraft go run .
+```
+
+## Release
+
+Push a tag `vX.Y.Z`; CI publishes `ghcr.io/gustavo-dms/mc-controller:X.Y.Z`.
