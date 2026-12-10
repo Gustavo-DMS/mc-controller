@@ -3,6 +3,7 @@ package servers
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // Maps: each server gets a CronJob that renders its world with the BlueMap
@@ -44,6 +46,37 @@ func mapCronJobName(server string) string { return server + "-map" }
 
 func mapLabels(server string) map[string]string {
 	return map[string]string{labelComponent: componentMap, labelServer: server}
+}
+
+// MapMinVersion is the oldest Minecraft version BlueMap can map.
+const MapMinVersion = "1.13.2"
+
+// MapSupported reports whether BlueMap can map a world of Minecraft version v.
+// Unknown versions ("") get a try: the render script checks the world itself.
+func MapSupported(v string) bool {
+	major, minor, patch, ok := parseVersion(v)
+	if !ok || major != 1 {
+		return true // LATEST, snapshots, 26.x and anything unrecognized
+	}
+	return minor > 13 || (minor == 13 && patch >= 2)
+}
+
+// parseVersion reads "1.12.2" or "1.20.5-pre1" as 1, 12, 2.
+func parseVersion(v string) (major, minor, patch int, ok bool) {
+	v, _, _ = strings.Cut(strings.TrimSpace(v), "-")
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, 0, 0, false
+	}
+	nums := make([]int, 3)
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return 0, 0, 0, false
+		}
+		nums[i] = n
+	}
+	return nums[0], nums[1], nums[2], true
 }
 
 // mapMinecraftVersion is the version whose textures BlueMap should load: the
@@ -157,10 +190,16 @@ func BuildMapCronJob(sts *appsv1.StatefulSet, o Options) *batchv1.CronJob {
 	}
 }
 
+// ModpackVersion looks up the Minecraft version of a modpack server
+// (modpacks.Resolver via the caller).
+type ModpackVersion func(ctx context.Context, t Type, modpack string) (string, error)
+
 // SyncMaps gives every server a render CronJob matching the current settings
-// (image, version), creating missing ones. Run at startup: it covers servers
-// created before maps existed and BlueMap upgrades.
-func (m *Manager) SyncMaps(ctx context.Context) error {
+// (image, version), creating missing ones, and removes it from servers too
+// old to map. Run at startup: it covers servers created before maps existed
+// and BlueMap upgrades. Modpack servers created without their Minecraft
+// version get it looked up with lookup (if not nil) and saved.
+func (m *Manager) SyncMaps(ctx context.Context, lookup ModpackVersion) error {
 	if !m.MapsEnabled() {
 		return nil
 	}
@@ -170,16 +209,48 @@ func (m *Manager) SyncMaps(ctx context.Context) error {
 	}
 	var errs []error
 	for i := range stss.Items {
-		if err := m.ensureMapCronJob(ctx, &stss.Items[i]); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", stss.Items[i].Name, err))
+		sts := &stss.Items[i]
+		if lookup != nil {
+			if err := m.backfillMinecraftVersion(ctx, sts, lookup); err != nil {
+				errs = append(errs, fmt.Errorf("%s: minecraft version: %w", sts.Name, err))
+			}
+		}
+		if err := m.ensureMapCronJob(ctx, sts); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", sts.Name, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
+func (m *Manager) backfillMinecraftVersion(ctx context.Context, sts *appsv1.StatefulSet, lookup ModpackVersion) error {
+	a := sts.Annotations
+	if a[annMinecraft] != "" || a[annModpack] == "" {
+		return nil
+	}
+	v, err := lookup(ctx, Type(a[annType]), a[annModpack])
+	if err != nil || v == "" {
+		return err
+	}
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{annMinecraft: v}}})
+	updated, err := m.kc.AppsV1().StatefulSets(m.ns).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil {
+		return err
+	}
+	*sts = *updated
+	return nil
+}
+
 func (m *Manager) ensureMapCronJob(ctx context.Context, sts *appsv1.StatefulSet) error {
 	want := BuildMapCronJob(sts, m.opts)
 	cjs := m.kc.BatchV1().CronJobs(m.ns)
+	if !MapSupported(mapMinecraftVersion(sts)) {
+		// Nothing to render, ever: the server's version can't change.
+		err := cjs.Delete(ctx, want.Name, metav1.DeleteOptions{PropagationPolicy: ptr(metav1.DeletePropagationBackground)})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
 	have, err := cjs.Get(ctx, want.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = cjs.Create(ctx, want, metav1.CreateOptions{})
@@ -232,6 +303,9 @@ func (m *Manager) RenderMap(ctx context.Context, name string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if v := mapMinecraftVersion(sts); !MapSupported(v) {
+		return invalid("Maps need Minecraft %s or newer, and this server runs %s.", MapMinVersion, v)
 	}
 	if st, err := m.MapState(ctx, name); err != nil {
 		return err

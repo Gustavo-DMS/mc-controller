@@ -54,11 +54,17 @@ func run(log *slog.Logger) error {
 	})
 	// Render CronJobs for servers made before maps, and BlueMap upgrades.
 	syncCtx, cancelSync := context.WithTimeout(context.Background(), 30*time.Second)
-	if err := mgr.SyncMaps(syncCtx); err != nil {
+	packs := modpacks.New(cfg.CFAPIKey)
+	if err := mgr.SyncMaps(syncCtx, func(ctx context.Context, t servers.Type, modpack string) (string, error) {
+		if t == servers.CurseForge {
+			return packs.CurseForge(ctx, modpack)
+		}
+		return packs.Modrinth(ctx, modpack)
+	}); err != nil {
 		log.Warn("sync map cronjobs", "err", err)
 	}
 	cancelSync()
-	app, err := web.New(cfg, mgr, modpacks.New(cfg.CFAPIKey), log)
+	app, err := web.New(cfg, mgr, packs, log)
 	if err != nil {
 		return err
 	}

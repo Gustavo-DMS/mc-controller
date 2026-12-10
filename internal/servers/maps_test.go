@@ -102,7 +102,7 @@ func TestSyncMaps(t *testing.T) {
 	cj.Spec.JobTemplate.Spec.Template.Spec.Containers[0].Image = "bluemap:old"
 	_, _ = kc.BatchV1().CronJobs("minecraft").Update(ctx, cj, metav1.UpdateOptions{})
 
-	if err := m.SyncMaps(ctx); err != nil {
+	if err := m.SyncMaps(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"one-map", "two-map"} {
@@ -125,5 +125,67 @@ func TestNoMapsWhenDisabled(t *testing.T) {
 	}
 	if l, _ := kc.BatchV1().CronJobs("minecraft").List(ctx, metav1.ListOptions{}); len(l.Items) != 0 {
 		t.Errorf("cronjob created with maps off")
+	}
+}
+
+func TestMapSupported(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": true, "LATEST": true, "SNAPSHOT": true, "26.2": true, "1.21.1": true,
+		"1.13.2": true, "1.13.1": false, "1.13": false, "1.12.2": false, "1.7.10": false,
+		"1.20.5-pre1": true, "weird": true,
+	} {
+		if got := MapSupported(v); got != want {
+			t.Errorf("%q: %v, want %v", v, got, want)
+		}
+	}
+}
+
+func TestSyncMapsSkipsOldWorlds(t *testing.T) {
+	ctx := context.Background()
+	kc := fake.NewClientset()
+	m := NewManager(kc, "minecraft", mapOpts())
+	mk := func(r *Request) {
+		t.Helper()
+		if err := m.Create(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Created with maps on, before the version was known: has a CronJob.
+	mk(&Request{Name: "sky", Owner: "a", Type: CurseForge, Modpack: "https://www.curseforge.com/minecraft/modpacks/skyfactory-4", MemoryGiB: 6, Java: "8"})
+	mk(&Request{Name: "atm", Owner: "a", Type: CurseForge, Modpack: "https://www.curseforge.com/minecraft/modpacks/all-the-mods-10", MemoryGiB: 8, Java: "21"})
+	mk(&Request{Name: "old", Owner: "a", Type: Vanilla, Version: "1.12.2", MemoryGiB: 2, Java: "8"})
+	cjs := func() map[string]bool {
+		l, _ := kc.BatchV1().CronJobs("minecraft").List(ctx, metav1.ListOptions{})
+		out := map[string]bool{}
+		for _, c := range l.Items {
+			out[c.Name] = true
+		}
+		return out
+	}
+	if got := cjs(); !got["sky-map"] || !got["atm-map"] || got["old-map"] {
+		t.Fatalf("before sync: %v", got)
+	}
+
+	lookup := func(_ context.Context, ty Type, pack string) (string, error) {
+		if strings.Contains(pack, "skyfactory") {
+			return "1.12.2", nil
+		}
+		return "1.21.1", nil
+	}
+	if err := m.SyncMaps(ctx, lookup); err != nil {
+		t.Fatal(err)
+	}
+	if got := cjs(); got["sky-map"] || !got["atm-map"] {
+		t.Errorf("after sync: %v", got)
+	}
+	s, _ := m.Get(ctx, "sky")
+	if s.MinecraftVersion != "1.12.2" || s.Mappable() {
+		t.Errorf("sky: version %q, mappable %v", s.MinecraftVersion, s.Mappable())
+	}
+	if err := m.RenderMap(ctx, "sky"); err == nil || !strings.Contains(err.Error(), "1.13.2") {
+		t.Errorf("render of an old world: %v", err)
+	}
+	if l, _ := kc.BatchV1().Jobs("minecraft").List(ctx, metav1.ListOptions{}); len(l.Items) != 0 {
+		t.Errorf("job created for an old world")
 	}
 }

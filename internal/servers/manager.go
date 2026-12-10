@@ -57,7 +57,13 @@ type Server struct {
 	Players   string    // filled in by the caller when the server is running
 	Mods      []string
 	Props     []string // custom server.properties lines, key=value
+	// MinecraftVersion is the version it runs, when known: its own, or its
+	// modpack's. "" for LATEST/SNAPSHOT and modpacks never looked up.
+	MinecraftVersion string
 }
+
+// Mappable: BlueMap can map this server's world (or might: version unknown).
+func (s Server) Mappable() bool { return MapSupported(s.MinecraftVersion) }
 
 func (s Server) Modded() bool { ti, _ := typeInfo(s.Type); return ti.Modpack }
 
@@ -160,6 +166,8 @@ func (m *Manager) toServer(sts *appsv1.StatefulSet, pod *corev1.Pod) Server {
 		Java:      a[annJava],
 		CreatedAt: created,
 		Address:   sts.Name + "." + m.opts.Domain,
+
+		MinecraftVersion: mapMinecraftVersion(sts),
 	}
 	for _, c := range sts.Spec.Template.Spec.Containers {
 		for _, e := range c.Env {

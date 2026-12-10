@@ -22,6 +22,23 @@ if [ ! -d "$w" ]; then
   exit 0
 fi
 
+# BlueMap reads worlds from 1.13.2 (DataVersion 1631) on; older ones it
+# "renders" as an empty map. The controller skips servers it knows are too
+# old; this catches the rest (version unknown) by the world's own DataVersion,
+# an int tag in level.dat, and leaves a marker the portal shows.
+if [ -f "$w/level.dat" ]; then
+  hex=$(gzip -dc "$w/level.dat" | od -An -tx1 -v | tr -d ' \n')
+  dv=${hex#*03000b4461746156657273696f6e} # TAG_Int, name length 11, "DataVersion"
+  if [ "$dv" = "$hex" ]; then dv=0; else dv=$((0x$(echo "$dv" | cut -c1-8))); fi
+  if [ "$dv" -lt 1631 ]; then
+    echo "World DataVersion $dv is older than 1.13.2: BlueMap can't map it."
+    find "$out" -mindepth 1 -delete
+    echo "$dv" >"$out/.unsupported"
+    exit 0
+  fi
+fi
+rm -f "$out/.unsupported"
+
 if [ -z "${RENDER_ALWAYS:-}" ] && [ -f "$out/.rendered" ] &&
    [ -z "$(find /world -name '*.mca' -newer "$out/.rendered" -print -quit 2>/dev/null)" ]; then
   echo "Nothing changed since the last render."

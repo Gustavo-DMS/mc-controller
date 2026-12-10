@@ -33,17 +33,32 @@ const mapCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-
 var mapNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,18}[a-z0-9]$`)
 
 type mapInfo struct {
-	Enabled  bool
-	Ready    bool      // there's something to look at
-	Rendered time.Time // last successful render
-	State    servers.MapState
+	Enabled bool
+	// Unsupported: the world is too old for BlueMap. TooOld is the version
+	// to show ("" when only the world's own DataVersion said so).
+	Unsupported bool
+	TooOld      string
+	MinVersion  string
+	Ready       bool      // there's something to look at
+	Rendered    time.Time // last successful render
+	State       servers.MapState
 }
 
 func (a *App) mapDir(name string) string { return filepath.Join(a.cfg.MapsDir, name) }
 
-func (a *App) mapInfo(ctx context.Context, name string) mapInfo {
-	mi := mapInfo{Enabled: a.mgr.MapsEnabled()}
+func (a *App) mapInfo(ctx context.Context, s servers.Server) mapInfo {
+	name := s.Name
+	mi := mapInfo{Enabled: a.mgr.MapsEnabled(), MinVersion: servers.MapMinVersion}
 	if !mi.Enabled {
+		return mi
+	}
+	if !s.Mappable() {
+		mi.Unsupported, mi.TooOld = true, s.MinecraftVersion
+		return mi
+	}
+	// The render script found the world older than BlueMap supports.
+	if _, err := os.Stat(filepath.Join(a.mapDir(name), ".unsupported")); err == nil {
+		mi.Unsupported = true
 		return mi
 	}
 	if _, err := os.Stat(filepath.Join(a.mapDir(name), "index.html")); err == nil {
@@ -65,7 +80,7 @@ func (a *App) mapCard(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	a.render(w, "detail", "map", pageData{Server: s, Map: a.mapInfo(r.Context(), s.Name)})
+	a.render(w, "detail", "map", pageData{Server: s, Map: a.mapInfo(r.Context(), s)})
 }
 
 func (a *App) renderMap(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +89,8 @@ func (a *App) renderMap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err := a.mgr.RenderMap(r.Context(), s.Name)
-	if err != nil && !errors.Is(err, servers.ErrRendering) {
+	var ve *servers.ValidationError
+	if err != nil && !errors.Is(err, servers.ErrRendering) && !errors.As(err, &ve) {
 		a.fail(w, r, err)
 		return
 	}

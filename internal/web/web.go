@@ -288,7 +288,7 @@ func (a *App) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.withPlayers(&s)
-	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, Java: servers.JavaVersions, SleepAfter: humanDuration(a.cfg.SleepAfter), Map: a.mapInfo(r.Context(), s.Name)})
+	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, Java: servers.JavaVersions, SleepAfter: humanDuration(a.cfg.SleepAfter), Map: a.mapInfo(r.Context(), s)})
 }
 
 func (a *App) status(w http.ResponseWriter, r *http.Request) {
@@ -469,8 +469,11 @@ func restartNote(s servers.Server) string {
 // pickJava turns "Auto" Java into a version: from the Minecraft version, or
 // for modpacks from the version Modrinth/CurseForge list for the pack. It
 // reports whether it had to guess.
+//
+// Modpacks are looked up even with a chosen Java: the map needs the version too.
 func (a *App) pickJava(ctx context.Context, req *servers.Request) (guessed bool) {
-	if req.Java != servers.JavaAuto {
+	modpack := req.Type == servers.Modrinth || req.Type == servers.CurseForge
+	if req.Java != servers.JavaAuto && !modpack {
 		return false
 	}
 	mc := ""

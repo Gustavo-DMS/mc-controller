@@ -40,7 +40,11 @@ Authelia rule).
   to `<MAPS_DIR>/<name>/`. The controller serves that at `/map/<name>/` to any
   logged-in user, sending gzipped tiles with `Content-Encoding: gzip` and
   missing tiles as 204, like BlueMap's own web server. It updates every
-  CronJob at startup, and owners can "Render now".
+  CronJob at startup, and owners can "Render now". BlueMap maps 1.13.2 and
+  newer: older servers get no CronJob and a note instead. The version is the
+  server's own or its modpack's (looked up at creation, or at startup for
+  servers made before); when it's unknown, the render script reads the world's
+  `DataVersion` and leaves a `.unsupported` marker the page shows.
 - **UI**: Go templates + [htmx](https://htmx.org) (vendored), no build step.
 
 ```

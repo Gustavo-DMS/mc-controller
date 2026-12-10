@@ -151,3 +151,27 @@ func TestNoMapCardWhenDisabled(t *testing.T) {
 		t.Errorf("maps off: %d", w.Code)
 	}
 }
+
+func TestMapCardOldVersion(t *testing.T) {
+	h, dir, jobs := newMapsApp(t)
+	f := vanilla("retro")
+	f.Set("version", "1.12.2")
+	if w := do(t, h, req{method: "POST", path: "/servers", user: "alice", form: f, htmx: true}); w.Header().Get("HX-Redirect") == "" {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	body := do(t, h, req{method: "GET", path: "/s/retro", user: "alice"}).Body.String()
+	if !strings.Contains(body, "Maps need Minecraft 1.13.2 or newer, and this server runs 1.12.2") || strings.Contains(body, "Render now") {
+		t.Errorf("old-version card wrong")
+	}
+	if w := do(t, h, req{method: "POST", path: "/s/retro/map", user: "alice", htmx: true}); w.Code != 200 || len(jobs()) != 0 {
+		t.Errorf("render of old world: %d, %d jobs", w.Code, len(jobs()))
+	}
+
+	// Version unknown, but the render script found the world too old.
+	do(t, h, req{method: "POST", path: "/servers", user: "alice", form: vanilla("mystery"), htmx: true})
+	write(t, filepath.Join(dir, "mystery", ".unsupported"), []byte("1343\n"))
+	body = do(t, h, req{method: "GET", path: "/s/mystery", user: "alice"}).Body.String()
+	if !strings.Contains(body, "this world is older") || strings.Contains(body, "Render now") {
+		t.Errorf("marker card wrong")
+	}
+}
