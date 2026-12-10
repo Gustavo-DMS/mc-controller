@@ -32,6 +32,15 @@ Authelia rule).
 - **Console**: live log over Server-Sent Events, and commands over RCON. Each
   server gets a random RCON password, stored in its StatefulSet's env; RCON is
   never exposed outside the cluster.
+- **Maps** ([BlueMap](https://bluemap.bluecolored.de)), with `MAPS_CLAIM`:
+  each server gets a CronJob `<name>-map`, owned by its StatefulSet, that runs
+  `internal/servers/render.sh` in the BlueMap CLI image between 03:00 and
+  06:00. It mounts the world read-only (so sleeping servers get mapped too),
+  skips worlds with no changed region files, and writes the webapp and tiles
+  to `<MAPS_DIR>/<name>/`. The controller serves that at `/map/<name>/` to any
+  logged-in user, sending gzipped tiles with `Content-Encoding: gzip` and
+  missing tiles as 204, like BlueMap's own web server. It updates every
+  CronJob at startup, and owners can "Render now".
 - **UI**: Go templates + [htmx](https://htmx.org) (vendored), no build step.
 
 ```
@@ -58,6 +67,10 @@ internal/web                handlers, auth, templates, static files (embedded)
 | `QUOTA_NAME` | `minecraft` | ResourceQuota shown as the memory bar |
 | `CF_SECRET` | `minecraft` | Secret with `CF_API_KEY`, for CurseForge modpacks |
 | `CF_API_KEY` | | optional: lets "Auto" Java look up CurseForge modpacks |
+| `MAPS_CLAIM` | | PVC for maps; empty = no maps |
+| `MAPS_DIR` | `/maps` | where that PVC is mounted in the controller |
+| `MAP_IMAGE` | `ghcr.io/bluemap-minecraft/bluemap:v5.31` | BlueMap CLI image for renders |
+| `MAP_TIMEZONE` | | time zone of the nightly render schedule |
 | `DEV_USER` | | **local only**: act as this admin when there's no `Remote-User` |
 
 ## Security notes

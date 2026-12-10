@@ -53,8 +53,8 @@ type Server struct {
 	Address   string
 	Status    Status
 	UpSince   time.Time // when the server came online; zero unless Running
-	Message   string // why it's blocked, if it is
-	Players   string // filled in by the caller when the server is running
+	Message   string    // why it's blocked, if it is
+	Players   string    // filled in by the caller when the server is running
 	Mods      []string
 	Props     []string // custom server.properties lines, key=value
 }
@@ -266,15 +266,29 @@ func (m *Manager) Create(ctx context.Context, r *Request) error {
 		}
 		return fmt.Errorf("create service: %w", err)
 	}
-	if _, err := m.kc.AppsV1().StatefulSets(m.ns).Create(ctx, BuildStatefulSet(r, m.opts), metav1.CreateOptions{}); err != nil {
+	sts, err := m.kc.AppsV1().StatefulSets(m.ns).Create(ctx, BuildStatefulSet(r, m.opts), metav1.CreateOptions{})
+	if err != nil {
 		_ = svcs.Delete(context.WithoutCancel(ctx), r.Name, metav1.DeleteOptions{})
 		if apierrors.IsAlreadyExists(err) {
 			return invalid("The name %q is taken.", r.Name)
 		}
 		return fmt.Errorf("create statefulset: %w", err)
 	}
+	if m.MapsEnabled() {
+		// Not fatal: the server works without a map, and SyncMaps at the
+		// next controller start (or "Render now") creates it.
+		if err := m.ensureMapCronJob(ctx, sts); err != nil {
+			return &MapError{err}
+		}
+	}
 	return nil
 }
+
+// MapError: the server was created, but its map CronJob wasn't.
+type MapError struct{ Err error }
+
+func (e *MapError) Error() string { return "create map cronjob: " + e.Err.Error() }
+func (e *MapError) Unwrap() error { return e.Err }
 
 // Scale sets the server's replicas (0 = asleep, 1 = awake). mc-router still
 // puts an awake server back to sleep once it has been idle.
@@ -359,7 +373,8 @@ func (m *Manager) patchTemplate(ctx context.Context, name string, p map[string]a
 	return nil
 }
 
-// Delete removes the server and its world.
+// Delete removes the server and its world. Its map CronJob and Jobs go with
+// the StatefulSet (owner references); the map's files are the caller's.
 func (m *Manager) Delete(ctx context.Context, name string) error {
 	bg := metav1.DeletePropagationBackground
 	opts := metav1.DeleteOptions{PropagationPolicy: &bg}

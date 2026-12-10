@@ -48,7 +48,16 @@ func run(log *slog.Logger) error {
 		StorageClass: cfg.StorageClass,
 		StorageSize:  cfg.StorageSize,
 		CFSecret:     cfg.CFSecret,
+		MapsClaim:    cfg.MapsClaim,
+		MapImage:     cfg.MapImage,
+		MapTimeZone:  cfg.MapTimeZone,
 	})
+	// Render CronJobs for servers made before maps, and BlueMap upgrades.
+	syncCtx, cancelSync := context.WithTimeout(context.Background(), 30*time.Second)
+	if err := mgr.SyncMaps(syncCtx); err != nil {
+		log.Warn("sync map cronjobs", "err", err)
+	}
+	cancelSync()
 	app, err := web.New(cfg, mgr, modpacks.New(cfg.CFAPIKey), log)
 	if err != nil {
 		return err

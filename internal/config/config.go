@@ -33,6 +33,12 @@ type Config struct {
 	// CFAPIKey lets the controller look up which Minecraft version a
 	// CurseForge modpack needs, to pick its Java. Optional.
 	CFAPIKey string
+
+	// Maps (BlueMap). Off unless MapsClaim is set.
+	MapsClaim   string // PVC the renders write to, mounted in the controller at MapsDir
+	MapsDir     string
+	MapImage    string // BlueMap CLI image, pinned
+	MapTimeZone string // nightly render schedule's time zone
 }
 
 func Load() (Config, error) {
@@ -46,6 +52,10 @@ func Load() (Config, error) {
 		QuotaName:    env("QUOTA_NAME", "minecraft"),
 		CFSecret:     env("CF_SECRET", "minecraft"),
 		CFAPIKey:     env("CF_API_KEY", ""),
+		MapsClaim:    env("MAPS_CLAIM", ""),
+		MapsDir:      env("MAPS_DIR", "/maps"),
+		MapImage:     env("MAP_IMAGE", "ghcr.io/bluemap-minecraft/bluemap:v5.31"),
+		MapTimeZone:  env("MAP_TIMEZONE", ""),
 	}
 	var err error
 	if c.MaxServersPerUser, err = envInt("MAX_SERVERS_PER_USER", 3); err != nil {

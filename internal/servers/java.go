@@ -65,6 +65,9 @@ func JavaForMinecraft(v string) (java string, ok bool) {
 // Minecraft version a modpack targets ("" if unknown); plain servers use
 // their own Version. It reports whether it had to fall back to a guess.
 func (r *Request) PickJava(mcVersion string) (guessed bool) {
+	if mcVersion != "" {
+		r.MCVersion = mcVersion
+	}
 	if r.Java != JavaAuto {
 		return false
 	}

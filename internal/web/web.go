@@ -95,6 +95,10 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /s/{name}/mods", a.mods)
 	mux.HandleFunc("POST /s/{name}/java", a.java)
 	mux.HandleFunc("POST /s/{name}/properties", a.properties)
+	mux.HandleFunc("GET /s/{name}/map", a.mapCard)
+	mux.HandleFunc("POST /s/{name}/map", a.renderMap)
+	mux.HandleFunc("GET /map/{name}", a.mapRedirect)
+	mux.HandleFunc("GET /map/{name}/{path...}", a.mapFile)
 	return securityHeaders(a.authenticate(mux))
 }
 
@@ -181,6 +185,7 @@ type pageData struct {
 	Error     string
 	// SleepAfter is how long a server stays up with nobody online, e.g. "12 hours".
 	SleepAfter string
+	Map        mapInfo
 }
 
 func (a *App) listData(ctx context.Context, u User) (pageData, error) {
@@ -262,8 +267,12 @@ func (a *App) create(w http.ResponseWriter, r *http.Request) {
 	}
 	a.pickJava(r.Context(), &req)
 	if err := a.mgr.Create(r.Context(), &req); err != nil {
-		a.flashErr(w, r, err)
-		return
+		var me *servers.MapError
+		if !errors.As(err, &me) {
+			a.flashErr(w, r, err)
+			return
+		}
+		a.log.Warn("server created without a map", "server", req.Name, "err", err)
 	}
 	a.log.Info("server created", "user", u.Name, "server", req.Name, "type", req.Type, "version", req.Version, "modpack", req.Modpack, "memory_gib", req.MemoryGiB, "java", req.Java, "mods", req.Mods, "properties", req.Props)
 	// Boot it now: the first start downloads the server or modpack and generates the world.
@@ -279,7 +288,7 @@ func (a *App) detail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.withPlayers(&s)
-	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, Java: servers.JavaVersions, SleepAfter: humanDuration(a.cfg.SleepAfter)})
+	a.render(w, "detail", "layout", pageData{User: userFrom(r), Domain: a.cfg.Domain, Server: s, Java: servers.JavaVersions, SleepAfter: humanDuration(a.cfg.SleepAfter), Map: a.mapInfo(r.Context(), s.Name)})
 }
 
 func (a *App) status(w http.ResponseWriter, r *http.Request) {
@@ -316,6 +325,7 @@ func (a *App) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.log.Info("server deleted", "user", userFrom(r).Name, "server", s.Name)
+	a.deleteMapFiles(s.Name)
 	w.Header().Set("HX-Redirect", "/")
 }
 
@@ -609,7 +619,11 @@ func (a *App) fail(w http.ResponseWriter, r *http.Request, err error) {
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		csp := "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		if strings.HasPrefix(r.URL.Path, "/map/") {
+			csp = mapCSP
+		}
+		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)

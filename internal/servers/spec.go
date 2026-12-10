@@ -67,6 +67,7 @@ type Request struct {
 	Mods      []string
 	PropsText string   // as typed: extra server.properties lines
 	Props     []string // key=value
+	MCVersion string   // a modpack's Minecraft version, if looked up (PickJava)
 }
 
 var (

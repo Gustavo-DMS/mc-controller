@@ -46,6 +46,11 @@ func (fakePacks) CurseForge(_ context.Context, u string) (string, error) {
 
 func newTestApp(t *testing.T) (http.Handler, *fake.Clientset) {
 	t.Helper()
+	return newTestAppWith(t, nil)
+}
+
+func newTestAppWith(t *testing.T, mod func(*config.Config)) (http.Handler, *fake.Clientset) {
+	t.Helper()
 	kc := fake.NewClientset()
 	// The fake tracker has no scale subresource: apply it to the StatefulSet by hand.
 	kc.PrependReactor("update", "statefulsets", func(a k8stesting.Action) (bool, runtime.Object, error) {
@@ -67,7 +72,13 @@ func newTestApp(t *testing.T) (http.Handler, *fake.Clientset) {
 		StorageSize: resource.MustParse("10Gi"), QuotaName: "minecraft", CFSecret: "minecraft",
 		SleepAfter: 12 * time.Hour,
 	}
-	mgr := servers.NewManager(kc, ns, servers.Options{Domain: cfg.Domain, StorageClass: cfg.StorageClass, StorageSize: cfg.StorageSize, CFSecret: cfg.CFSecret})
+	if mod != nil {
+		mod(&cfg)
+	}
+	mgr := servers.NewManager(kc, ns, servers.Options{
+		Domain: cfg.Domain, StorageClass: cfg.StorageClass, StorageSize: cfg.StorageSize, CFSecret: cfg.CFSecret,
+		MapsClaim: cfg.MapsClaim, MapImage: cfg.MapImage,
+	})
 	app, err := New(cfg, mgr, fakePacks{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ const (
 	annModpack    = annPrefix + "modpack"
 	annMemory     = annPrefix + "memory-gib"
 	annJava       = annPrefix + "java"
+	annMinecraft  = annPrefix + "minecraft-version" // a modpack's, when known
 	annCreatedAt  = annPrefix + "created-at"
 	annRouterHost = "mc-router.itzg.me/externalServerName"
 	annRouterWait = "mc-router.itzg.me/autoScaleWaitTimeout"
@@ -45,6 +46,11 @@ type Options struct {
 	StorageClass string
 	StorageSize  resource.Quantity
 	CFSecret     string
+
+	// Maps (maps.go). MapsClaim empty = no maps.
+	MapsClaim   string // shared PVC the renders write to
+	MapImage    string // BlueMap CLI image
+	MapTimeZone string // for the nightly schedule; "" = the cluster's
 }
 
 func selectorLabels(name string) map[string]string {
@@ -52,7 +58,7 @@ func selectorLabels(name string) map[string]string {
 }
 
 func annotations(r *Request) map[string]string {
-	return map[string]string{
+	a := map[string]string{
 		annOwner:     r.Owner,
 		annType:      string(r.Type),
 		annVersion:   r.Version,
@@ -61,6 +67,10 @@ func annotations(r *Request) map[string]string {
 		annJava:      r.Java,
 		annCreatedAt: time.Now().UTC().Format(time.RFC3339),
 	}
+	if r.MCVersion != "" {
+		a[annMinecraft] = r.MCVersion
+	}
+	return a
 }
 
 // BuildService is the Service mc-router routes <name>.<domain> to.

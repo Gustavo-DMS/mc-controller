@@ -22,6 +22,8 @@
   {{template "status" $}}
 </section>
 
+{{if $.Map.Enabled}}{{template "map" $}}{{end}}
+
 <section class="card">
   <h2>Console</h2>
   <pre id="logs" class="logs" data-src="/s/{{.Name}}/logs"></pre>
@@ -98,5 +100,25 @@
     <button class="ghost" hx-post="/s/{{.Name}}/stop" hx-target="#status">Cancel</button>
   {{end}}
 </div>
+{{end}}
+{{end}}
+
+{{define "map"}}
+{{with .Server}}
+<section id="map" class="card"{{if eq (print $.Map.State) "rendering"}} hx-get="/s/{{.Name}}/map" hx-trigger="every 10s" hx-swap="outerHTML"{{end}}>
+  <h2>Map</h2>
+  {{if $.Map.Ready}}
+  <p><a href="/map/{{.Name}}/" target="_blank" rel="noopener">Open the 3D map</a>{{with ago $.Map.Rendered}} <span class="muted">· updated {{.}}</span>{{end}}</p>
+  {{end}}
+  <div class="mods-row">
+    {{if eq (print $.Map.State) "rendering"}}
+    <span class="muted">Rendering now. The first render of a big world can take an hour.</span>
+    {{else}}
+    <button type="button" hx-post="/s/{{.Name}}/map" hx-target="#map" hx-swap="outerHTML" hx-disabled-elt="this">Render now</button>
+    {{if eq (print $.Map.State) "failed"}}<span class="warn">The last render failed. Worlds from Minecraft 1.12 and older can't be mapped.</span>{{end}}
+    {{end}}
+  </div>
+  <small class="muted">{{if not $.Map.Ready}}No map yet. {{end}}The map updates every night with whatever changed, even while the server sleeps. Anyone who can log in to this portal can open the link.</small>
+</section>
 {{end}}
 {{end}}
