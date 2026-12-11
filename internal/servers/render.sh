@@ -67,7 +67,7 @@ root: "$out/maps"
 compression: gzip
 EOF
 
-# map <id> <name> <world folder> <dimension> <sorting> <sky> <void> <ambient> <caves below y>
+# map <id> <name> <world folder> <dimension> <sorting> <sky> <void> <ambient> <caves below y> [extra config]
 map() {
   cat >"$c/maps/$1.conf" <<EOF
 world: "$3"
@@ -79,8 +79,14 @@ void-color: "$7"
 ambient-light: $8
 remove-caves-below-y: $9
 storage: "file"
+${10:-}
 EOF
 }
+# Everything, minus y 90-127: the Nether's bedrock ceiling and whatever is
+# above it. Cut blocks are drawn as edges, so you look into the caverns.
+no_roof='render-mask: [ {}, { subtract: true, min-y: 90, max-y: 127 } ]
+render-edges: true
+edge-light-strength: 8'
 # Where is this dimension's terrain, if anyone has been there? Vanilla keeps
 # it in <world>/DIM-1 (or DIM1), Paper in <world>_nether/DIM-1, newer
 # versions possibly under dimensions/minecraft/<name>.
@@ -94,7 +100,10 @@ dim_world() { # <old folder> <new name> <paper suffix>
 }
 map overworld Overworld "$w" minecraft:overworld 0 '#7dabff' '#000000' 0.1 55
 nw=$(dim_world DIM-1 the_nether _nether)
-[ -n "$nw" ] && map nether Nether "$nw" minecraft:the_nether 100 '#290000' '#150000' 0.6 -10000
+if [ -n "$nw" ]; then
+  map nether Nether "$nw" minecraft:the_nether 100 '#290000' '#150000' 0.6 -10000
+  map nether_no_roof 'Nether (no roof)' "$nw" minecraft:the_nether 110 '#290000' '#150000' 0.6 -10000 "$no_roof"
+fi
 ew=$(dim_world DIM1 the_end _the_end)
 [ -n "$ew" ] && map end End "$ew" minecraft:the_end 200 '#080010' '#080010' 0.6 -10000
 
