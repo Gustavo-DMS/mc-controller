@@ -82,9 +82,9 @@ storage: "file"
 ${10:-}
 EOF
 }
-# Everything, minus y 90-127: the Nether's bedrock ceiling and whatever is
-# above it. Cut blocks are drawn as edges, so you look into the caverns.
-no_roof='render-mask: [ {}, { subtract: true, min-y: 90, max-y: 127 } ]
+# Everything, minus y 90 and up: the Nether's bedrock ceiling and anything
+# built on top of it. Cut blocks are drawn as edges, so you look into the caverns.
+no_roof='render-mask: [ {}, { subtract: true, min-y: 90 } ]
 render-edges: true
 edge-light-strength: 8'
 # Where is this dimension's terrain, if anyone has been there? Vanilla keeps
