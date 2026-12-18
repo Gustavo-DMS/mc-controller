@@ -27,9 +27,12 @@ fi
 # old; this catches the rest (version unknown) by the world's own DataVersion,
 # an int tag in level.dat, and leaves a marker the portal shows.
 if [ -f "$w/level.dat" ]; then
-  hex=$(gzip -dc "$w/level.dat" | od -An -tx1 -v | tr -d ' \n')
-  dv=${hex#*03000b4461746156657273696f6e} # TAG_Int, name length 11, "DataVersion"
-  if [ "$dv" = "$hex" ]; then dv=0; else dv=$((0x$(echo "$dv" | cut -c1-8))); fi
+  # TAG_Int, name length 11, "DataVersion", then the 4-byte value. grep, not
+  # ${hex#*...}: dash strips prefixes in quadratic time, and a modpack's level.dat
+  # can unpack to megabytes (hours of CPU before BlueMap even starts).
+  dv=$(gzip -dc "$w/level.dat" | od -An -tx1 -v | tr -d ' \n' |
+    grep -o '03000b4461746156657273696f6e[0-9a-f]\{8\}' | head -n 1 | cut -c29-)
+  dv=$((0x${dv:-0}))
   if [ "$dv" -lt 1631 ]; then
     echo "World DataVersion $dv is older than 1.13.2: BlueMap can't map it."
     find "$out" -mindepth 1 -delete
